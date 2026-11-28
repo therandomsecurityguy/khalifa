@@ -37,6 +37,8 @@ import type {
   AiUseCaseCoverage,
   RiskRegisterEntry,
   VendorRegisterEntry,
+  AccessReviewEntry,
+  ReviewDecisionKind,
   TrendSeries,
   UnusedPermissions,
 } from '@/types';
@@ -566,6 +568,63 @@ export function deleteVendor(
   options: RequestOptions = {}
 ): Promise<{ id: string; deleted: boolean }> {
   return request(`/vendors/${encodeURIComponent(id)}`, options, { method: 'DELETE' });
+}
+
+export function getAccessReviews(
+  options: RequestOptions = {}
+): Promise<{ items: AccessReviewEntry[]; truncated: boolean }> {
+  return request('/access-reviews', options);
+}
+
+export function getAccessReview(
+  id: string,
+  options: RequestOptions = {}
+): Promise<AccessReviewEntry> {
+  return request<{ review: AccessReviewEntry }>(
+    `/access-reviews/${encodeURIComponent(id)}`,
+    options
+  ).then((body) => body.review);
+}
+
+export function createAccessReview(
+  fields: Record<string, unknown>,
+  options: RequestOptions = {}
+): Promise<AccessReviewEntry> {
+  return request<{ review: AccessReviewEntry }>('/access-reviews', options, {
+    method: 'POST',
+    body: JSON.stringify(fields),
+  }).then((body) => body.review);
+}
+
+export function updateAccessReview(
+  id: string,
+  fields: Record<string, unknown>,
+  options: RequestOptions = {}
+): Promise<AccessReviewEntry> {
+  return request<{ review: AccessReviewEntry }>(
+    `/access-reviews/${encodeURIComponent(id)}`,
+    options,
+    { method: 'PUT', body: JSON.stringify(fields) }
+  ).then((body) => body.review);
+}
+
+export function recordAccessReviewDecision(
+  id: string,
+  decision: { principalArn: string; decision: ReviewDecisionKind; note?: string },
+  options: RequestOptions = {}
+): Promise<AccessReviewEntry> {
+  return request<{ review: AccessReviewEntry }>(
+    `/access-reviews/${encodeURIComponent(id)}/decisions`,
+    options,
+    { method: 'POST', body: JSON.stringify(decision) }
+  ).then((body) => body.review);
+}
+
+export function deleteAccessReview(
+  id: string,
+  options: RequestOptions = {}
+): Promise<{ id: string; deleted: boolean }> {
+  return request(`/access-reviews/${encodeURIComponent(id)}`, options, { method: 'DELETE' });
 }
 
 export interface ComplianceAssessmentSummary {

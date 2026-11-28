@@ -468,6 +468,49 @@ export interface VendorRegisterEntry {
   nextReviewAt: string | null;
 }
 
+export type AccessReviewStatus = 'draft' | 'active' | 'completed';
+export type ReviewDecisionKind = 'approve' | 'revoke' | 'abstain';
+
+export interface ReviewDecision {
+  principalArn: string;
+  decision: ReviewDecisionKind;
+  note: string;
+  decidedBy: string;
+  decidedAt: string;
+}
+
+export interface ReviewSnapshotEntry {
+  principalArn: string;
+  exists: boolean;
+  label: string;
+  isAdmin: boolean | null;
+}
+
+export interface ReviewSummary {
+  generatedAt: string;
+  generatedBy: string;
+  decisions: { approve: number; revoke: number; abstain: number; pending: number };
+  snapshotted: number;
+}
+
+export interface AccessReviewEntry {
+  id: string;
+  name: string;
+  description: string;
+  status: AccessReviewStatus;
+  dueAt: string | null;
+  principals: string[];
+  decisions: ReviewDecision[];
+  snapshot: ReviewSnapshotEntry[] | null;
+  summary: ReviewSummary | null;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  updatedBy: string;
+  decided: number;
+  pending: number;
+}
+
 export interface AiAgentDetail {
   agent: GraphVertex;
   role: GraphVertex | null;
