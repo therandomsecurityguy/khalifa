@@ -1,8 +1,12 @@
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fetchPublishable } from './fetch-publishable';
 import { CIS_NAME, assertSanitized, assertSanitizedValue, buildTrustFragment } from './map';
-import { buildQuestionnaire } from './questionnaire';
+import {
+  buildQuestionnaire,
+  parseQuestionnaireKnowledge,
+  type QuestionnaireKnowledgeAnswer,
+} from './questionnaire';
 import { currentPosture, diffPosture, loadPreviousState, nextState } from './state';
 import type { BuildMeta, TrustConfigFragment } from './types';
 
@@ -15,6 +19,8 @@ export interface SyncEnvironment {
   TRUST_CENTER_OUT_DIR?: string;
   /** Optional deployed site URL; reads the previous posture-state.json for the changelog. */
   TRUST_CENTER_PUBLIC_URL?: string;
+  /** Reviewed question/answer knowledge file; skipped when the file does not exist. */
+  QUESTIONNAIRE_CONFIG_PATH?: string;
 }
 
 export interface SyncDependencies {
@@ -33,6 +39,7 @@ export interface SyncResult {
 }
 
 const DEFAULT_OUT_DIR = 'trust-center-config';
+const DEFAULT_QUESTIONNAIRE_CONFIG = 'trust-center/questionnaire.config.json';
 
 /**
  * Fetches the publishable CIS posture and writes trust.config.json and
@@ -83,7 +90,15 @@ export async function runSync(
   // The meta object reaches the public page; it gets the same tripwire as the
   // fragment rather than trusting the caller's field validation.
   assertSanitizedValue(meta);
-  const questionnaire = buildQuestionnaire(response, builtAt);
+  const knowledge = loadQuestionnaireKnowledge(
+    environment.QUESTIONNAIRE_CONFIG_PATH?.trim() || DEFAULT_QUESTIONNAIRE_CONFIG
+  );
+  if (knowledge === undefined) {
+    log('no questionnaire knowledge file; the answer sheet carries published statuses only');
+  } else {
+    log(`questionnaire knowledge: ${knowledge.length} reviewed answer(s)`);
+  }
+  const questionnaire = buildQuestionnaire(response, builtAt, knowledge);
 
   mkdirSync(outDir, { recursive: true });
   writeAtomic(join(outDir, 'trust.config.json'), JSON.stringify(fragment, null, 2));
@@ -145,6 +160,35 @@ function required(environment: SyncEnvironment, name: keyof SyncEnvironment): st
   const value = environment[name]?.trim();
   if (!value) throw new FailClosedError(`${name} is required`);
   return value;
+}
+
+/**
+ * The reviewed knowledge file is optional: a deployment without one gets the
+ * published-status answer sheet unchanged. A file that exists but cannot be
+ * read, parsed, or validated fails the sync closed — a broken knowledge base
+ * must not silently publish a thinner answer sheet.
+ */
+function loadQuestionnaireKnowledge(path: string): QuestionnaireKnowledgeAnswer[] | undefined {
+  let raw: string;
+  try {
+    raw = readFileSync(path, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw new FailClosedError(`questionnaire config could not be read: ${path}`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new FailClosedError(`questionnaire config is not valid JSON: ${path}`);
+  }
+  try {
+    return parseQuestionnaireKnowledge(parsed);
+  } catch (error) {
+    throw new FailClosedError(
+      `questionnaire config is invalid: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
 }
 
 function writeAtomic(path: string, contents: string): void {

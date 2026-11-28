@@ -17,13 +17,14 @@ CF_ACCESS_CLIENT_ID=... CF_ACCESS_CLIENT_SECRET=... \
 npm run trust-center:sync
 ```
 
-| Variable                  | Required | Meaning                                                                                       |
-| ------------------------- | -------- | --------------------------------------------------------------------------------------------- |
-| `KHALIFA_API_URL`         | yes      | API base URL (through Cloudflare Access)                                                      |
-| `CF_ACCESS_CLIENT_ID`     | yes      | Access service token client id; must equal the API's `reconciliation.trustCenterSyncClientId` |
-| `CF_ACCESS_CLIENT_SECRET` | yes      | Access service token secret                                                                   |
-| `TRUST_CENTER_OUT_DIR`    | no       | Output directory (default `trust-center-config`)                                              |
-| `TRUST_CENTER_PUBLIC_URL` | no       | Deployed site URL; reads the previous `posture-state.json` to compute the posture changelog   |
+| Variable                    | Required | Meaning                                                                                                                                                             |
+| --------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `KHALIFA_API_URL`           | yes      | API base URL (through Cloudflare Access)                                                                                                                            |
+| `CF_ACCESS_CLIENT_ID`       | yes      | Access service token client id; must equal the API's `reconciliation.trustCenterSyncClientId`                                                                       |
+| `CF_ACCESS_CLIENT_SECRET`   | yes      | Access service token secret                                                                                                                                         |
+| `TRUST_CENTER_OUT_DIR`      | no       | Output directory (default `trust-center-config`)                                                                                                                    |
+| `TRUST_CENTER_PUBLIC_URL`   | no       | Deployed site URL; reads the previous `posture-state.json` to compute the posture changelog                                                                         |
+| `QUESTIONNAIRE_CONFIG_PATH` | no       | Reviewed question/answer knowledge file (default `trust-center/questionnaire.config.json`; missing file = statuses-only answer sheet, malformed file = fail closed) |
 
 Outputs, written atomically only when the record is `OK`:
 

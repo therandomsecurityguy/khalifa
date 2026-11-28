@@ -121,7 +121,18 @@ export interface Questionnaire {
       answer: TrustControlStatus;
     }>;
   }>;
+  /**
+   * Reviewed question/answer entries from the deployment's knowledge file.
+   * An entry publishes only while every requirement it cites is implemented
+   * and publishable; otherwise it is withheld by id with the reason and the
+   * answer text is not emitted at all (fail-closed).
+   */
+  answers?: QuestionnaireAnswer[];
 }
+
+export type QuestionnaireAnswer =
+  | { id: string; question: string; answer: string; supports: string[] }
+  | { id: string; question: string; withheld: true; reason: string };
 
 /** Persisted between publishes (locally and as a public static asset). */
 export interface PostureState {
