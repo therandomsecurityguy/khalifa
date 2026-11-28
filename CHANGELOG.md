@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Access reviews UI
+
+### Added
+
+- **Access reviews in the UI** (`/access-reviews`, in the Risks nav section): the list shows status, due dates (flagged when passed), scope size, and decided/pending progress; Analyst+ gets a create form (name, optional due date, covered principal ARNs one per line with a live count). The detail page runs the campaign: header quick actions move a draft to **active** and an active review to **completed** (capturing the server-side evidence snapshot), an editable scope form handles everything else, and while active every principal row carries **Approve / Revoke / Abstain** buttons that record the decision against that exact principal. Completed reviews render the snapshot — decision counts and the per-principal graph facts (existence, label, admin flag) — and are read-only, with a two-step delete throughout. Writes go through the existing Analyst-gated API; UI gates are display-only.
+
 ## [Unreleased] - Access reviews (Phase 5)
 
 ### Added
