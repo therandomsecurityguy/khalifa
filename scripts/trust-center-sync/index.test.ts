@@ -159,6 +159,75 @@ describe('runSync', () => {
     expect(readFileSync(configPath, 'utf8')).toBe('{"previous":true}');
   });
 
+  it('applies the reviewed knowledge file, withholding unsupported answers', async () => {
+    const knowledgePath = join(outDir, 'questionnaire.config.json');
+    writeFileSync(
+      knowledgePath,
+      JSON.stringify({
+        answers: [
+          {
+            id: 'root-mfa',
+            question: 'Is MFA enforced on the root user?',
+            answer: 'Yes, root MFA is verified continuously.',
+            supports: ['CIS_AWS_FOUNDATIONS:1.5'],
+          },
+          {
+            id: 'trail-logging',
+            question: 'Is CloudTrail enabled everywhere?',
+            answer: 'This text must never publish.',
+            supports: ['CIS_AWS_FOUNDATIONS:2.1'],
+          },
+        ],
+      })
+    );
+
+    await withServer(okPayload, 200, async (apiUrl) => {
+      await runSync(
+        { ...environment(apiUrl, outDir), QUESTIONNAIRE_CONFIG_PATH: knowledgePath },
+        { now: () => new Date('2026-10-16T12:00:00.000Z') }
+      );
+
+      const questionnaire = JSON.parse(readFileSync(join(outDir, 'questionnaire.json'), 'utf8'));
+      expect(questionnaire.answers).toEqual([
+        {
+          id: 'root-mfa',
+          question: 'Is MFA enforced on the root user?',
+          answer: 'Yes, root MFA is verified continuously.',
+          supports: ['CIS_AWS_FOUNDATIONS:1.5'],
+        },
+        {
+          id: 'trail-logging',
+          question: 'Is CloudTrail enabled everywhere?',
+          withheld: true,
+          reason: 'supporting requirement is partial: CIS_AWS_FOUNDATIONS:2.1',
+        },
+      ]);
+      expect(JSON.stringify(questionnaire)).not.toContain('must never publish');
+    });
+  });
+
+  it('fails closed when the knowledge file exists but is invalid', async () => {
+    const knowledgePath = join(outDir, 'questionnaire.config.json');
+    writeFileSync(knowledgePath, '{"answers": "nope"}');
+
+    await withServer(okPayload, 200, async (apiUrl) => {
+      await expect(
+        runSync({ ...environment(apiUrl, outDir), QUESTIONNAIRE_CONFIG_PATH: knowledgePath }, {})
+      ).rejects.toThrow(FailClosedError);
+    });
+  });
+
+  it('skips a missing knowledge file silently', async () => {
+    await withServer(okPayload, 200, async (apiUrl) => {
+      await runSync(
+        { ...environment(apiUrl, outDir), QUESTIONNAIRE_CONFIG_PATH: join(outDir, 'missing.json') },
+        {}
+      );
+      const questionnaire = JSON.parse(readFileSync(join(outDir, 'questionnaire.json'), 'utf8'));
+      expect(questionnaire.answers).toBeUndefined();
+    });
+  });
+
   it('requires its configuration', async () => {
     await expect(runSync({})).rejects.toThrow('KHALIFA_API_URL is required');
     await expect(runSync({ KHALIFA_API_URL: 'http://x' })).rejects.toThrow(

@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Questionnaire knowledge base (Phase 5)
+
+### Added
+
+- **Reviewed questionnaire answers**: copying `trust-center/questionnaire.config.example.json` to `trust-center/questionnaire.config.json` (path overridable with `QUESTIONNAIRE_CONFIG_PATH`) adds deployment-owned question/answer entries to `questionnaire.json`, each citing published requirements (`CIS_AWS_FOUNDATIONS:1.5`, `ISO27001:A.8.24`, …). An answer is published **only while every cited requirement is currently implemented and publishable**; anything else is withheld by id with the reason and the answer text never reaches the output — fail-closed, so a claim cannot outlive the posture that backs it. Structural problems (bad JSON, unknown framework, missing fields, duplicate ids) fail the sync rather than publishing a thinner answer sheet; a missing file leaves the answer sheet unchanged. The identifier sanitizer still runs over the final answer sheet, so a pasted account id trips the build.
+
 ## [Unreleased] - Access reviews UI
 
 ### Added

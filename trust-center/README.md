@@ -45,6 +45,23 @@ changelog, series projections), `build-meta.json` (monitoring statement),
 (downloadable answer sheet, linked from Documents), and `posture-state.json`
 (published so the next sync can compute the changelog).
 
+## Questionnaire knowledge base
+
+`questionnaire.json` carries the published statuses by itself. A deployment can
+add reviewed prose answers by copying
+[`questionnaire.config.example.json`](questionnaire.config.example.json) to
+`trust-center/questionnaire.config.json` (override the path with
+`QUESTIONNAIRE_CONFIG_PATH`). Each entry cites one or more requirement ids in
+the published frameworks (`CIS_AWS_FOUNDATIONS:1.5`, `ISO27001:A.8.24`,
+`NIST_800_53:AU-2`, …), and an answer publishes **only while every cited
+requirement is currently implemented and publishable**. Anything else is
+withheld by id with the reason (`supporting requirement is partial: …` /
+`not published: …`) and its answer text never reaches the file — fail-closed,
+so a claim cannot outlive the posture that backs it. A knowledge file that
+exists but is malformed (bad JSON, unknown framework, missing fields) fails
+the sync rather than publishing a thinner answer sheet; no file at all leaves
+the answer sheet unchanged.
+
 The page shows framework and control statuses only, rendered from the
 sanitized publishable endpoint (requirements in the
 `reconciliation.publishAllowlist` whose Security Hub status — the publication
