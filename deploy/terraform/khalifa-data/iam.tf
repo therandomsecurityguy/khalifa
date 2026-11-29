@@ -327,6 +327,20 @@ resource "aws_iam_role_policy" "rule_runner" {
         Resource = concat(local.dynamodb_table_arns, local.dynamodb_index_arns)
       },
       {
+        # The targeted re-run consumer drains the finding-hint queue and runs
+        # exactly the named rules.
+        Sid    = "TargetedRerunQueue"
+        Effect = "Allow"
+        Action = [
+          "sqs:ChangeMessageVisibility",
+          "sqs:DeleteMessage",
+          "sqs:GetQueueAttributes",
+          "sqs:GetQueueUrl",
+          "sqs:ReceiveMessage",
+        ]
+        Resource = [aws_sqs_queue.targeted_rerun.arn]
+      },
+      {
         Sid      = "IssuesTopic"
         Effect   = "Allow"
         Action   = ["sns:Publish"]
@@ -784,6 +798,13 @@ resource "aws_iam_role_policy" "policy_evaluator" {
           "sqs:ReceiveMessage",
         ]
         Resource = [aws_sqs_queue.detection_ingress.arn]
+      },
+      {
+        # The detection-ingress worker signals targeted re-runs.
+        Sid      = "TargetedRerunQueueSend"
+        Effect   = "Allow"
+        Action   = ["sqs:GetQueueUrl", "sqs:SendMessage"]
+        Resource = [aws_sqs_queue.targeted_rerun.arn]
       },
     ]
   })

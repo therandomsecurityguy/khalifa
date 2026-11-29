@@ -53,6 +53,18 @@ export interface MappingQueryClient {
   executeQuery(query: string): Promise<any[]>;
 }
 
+/** A finding that matches RULE-018 and is already in the graph — a re-run target. */
+export interface RunnableTarget {
+  findingId: string;
+  /** Resource ids of this finding that exist in the graph. */
+  resourceIds: string[];
+}
+
+export interface MappingOutcome {
+  counters: MappingResult;
+  runnable: RunnableTarget[];
+}
+
 export function emptyMappingResult(): MappingResult {
   return {
     findingsMapped: 0,
@@ -195,9 +207,10 @@ function rule018Predicate(finding: FindingMappingInput): boolean {
 export async function mapSecurityHubFindings(
   findings: FindingMappingInput[],
   client: MappingQueryClient
-): Promise<MappingResult> {
+): Promise<MappingOutcome> {
   const result = emptyMappingResult();
-  if (findings.length === 0) return result;
+  const outcome: MappingOutcome = { counters: result, runnable: [] };
+  if (findings.length === 0) return outcome;
 
   const considered: FindingMappingInput[] = [];
   const resourceIds = new Set<string>();
@@ -232,13 +245,18 @@ export async function mapSecurityHubFindings(
       const primary = finding.resourceIds[0];
       if (primary && existing.has(primary) && exposed.has(primary) && rule018Predicate(finding)) {
         result.rule018Hints += 1;
+        // Already collected — a run right now can see it; not-yet-collected
+        // findings stay counted in rule018Hints only, awaiting the collector.
+        if (finding.region && inGraph.has(findingVertexId(finding))) {
+          outcome.runnable.push({ findingId: finding.findingId, resourceIds: mapped });
+        }
       }
     }
-    return result;
+    return outcome;
   } catch (error) {
     logger.warn(
       `Finding mapping failed for this batch; mapping counters skipped: ${error instanceof Error ? error.message : String(error)}`
     );
-    return { ...emptyMappingResult(), failures: 1 };
+    return { counters: { ...emptyMappingResult(), failures: 1 }, runnable: [] };
   }
 }

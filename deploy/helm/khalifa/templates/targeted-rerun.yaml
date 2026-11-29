@@ -1,0 +1,64 @@
+{{- if .Values.collection.targetedRerunQueueUrl }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "khalifa.fullname" . }}-targeted-rerun
+  labels:
+    {{- include "khalifa.labels" . | nindent 4 }}
+    app.kubernetes.io/component: targeted-rerun
+spec:
+  replicas: {{ .Values.targetedRerun.replicas }}
+  selector:
+    matchLabels:
+      {{- include "khalifa.selectorLabels" (dict "root" . "component" "targeted-rerun") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "khalifa.selectorLabels" (dict "root" . "component" "targeted-rerun") | nindent 8 }}
+        {{- with .Values.targetedRerun.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.targetedRerun.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      # Runs as the rule-runner role: it runs the same single rules and writes
+      # the same issues the scheduled rule run does. The role additionally gains
+      # receive/delete rights on the targeted re-run queue.
+      serviceAccountName: {{ include "khalifa.serviceAccountName" (dict "root" . "key" "ruleRunner" "suffix" "rule-runner") }}
+      automountServiceAccountToken: {{ .Values.serviceAccounts.ruleRunner.automountServiceAccountToken }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "khalifa.podSecurityContext" . | nindent 8 }}
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        {{- include "khalifa.topologySpreadConstraints" (dict "root" . "component" "targeted-rerun") | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: targeted-rerun
+          image: {{ required "targetedRerun.image must be an immutable repository@sha256 digest" .Values.targetedRerun.image | quote }}
+          imagePullPolicy: IfNotPresent
+          args: ["targeted-rerun"]
+          securityContext:
+            {{- include "khalifa.containerSecurityContext" . | nindent 12 }}
+          env:
+            - name: TARGETED_RERUN_MIN_INTERVAL_SECONDS
+              value: {{ .Values.targetedRerun.minIntervalSeconds | quote }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "khalifa.fullname" . }}-config
+            - configMapRef:
+                name: {{ include "khalifa.fullname" . }}-collection
+          resources:
+            {{- toYaml .Values.targetedRerun.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

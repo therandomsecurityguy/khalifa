@@ -1095,3 +1095,52 @@ describe('graph coverage tempering', () => {
     expect(created?.metadata.coverageLevel).toBe('stale');
   });
 });
+
+describe('RiskRuleRunner targeted runs', () => {
+  function targetedRunner() {
+    const runner = new RiskRuleRunner('localhost:8182');
+    const neptune = (runner as any).neptuneClient;
+    const queries: string[] = [];
+    neptune.executeQuery = jest.fn(async (query: string) => {
+      queries.push(query);
+      return [];
+    });
+    const store = (runner as any).issueStore;
+    store.getActiveIssuesByRule = jest.fn().mockResolvedValue([]);
+    store.getIssueByRuleAndResources = jest.fn().mockResolvedValue(null);
+    store.getOpenIssuesByRule = jest.fn().mockResolvedValue([]);
+    return { runner, queries };
+  }
+
+  it('runs only the named rules with the shared run context, without trends', async () => {
+    const { runner, queries } = targetedRunner();
+
+    const results = await runner.runRules(['RULE-018', 'RULE-001', 'RULE-001']);
+
+    expect(results.map((result) => result.ruleId)).toEqual(['RULE-018', 'RULE-001']);
+    // Labels and coverage resolved once each, then one query per rule.
+    expect(
+      queries.filter((query) =>
+        query.includes("hasLabel('SecurityHubFinding', 'GuardDutyFinding')")
+      )
+    ).toHaveLength(1);
+    expect(
+      queries.filter((query) => query.includes("hasLabel('CollectionCoverage')"))
+    ).toHaveLength(1);
+    expect(mockRecordMany).not.toHaveBeenCalled();
+  });
+
+  it('throws on unknown rule ids without loading context', async () => {
+    const { runner, queries } = targetedRunner();
+
+    await expect(runner.runRules(['RULE-999'])).rejects.toThrow('Unknown risk rule: RULE-999');
+    expect(queries).toHaveLength(0);
+  });
+
+  it('runs nothing (and loads no context) for an empty selection', async () => {
+    const { runner, queries } = targetedRunner();
+
+    await expect(runner.runRules([])).resolves.toEqual([]);
+    expect(queries).toHaveLength(0);
+  });
+});
