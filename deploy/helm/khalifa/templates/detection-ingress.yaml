@@ -27,7 +27,7 @@ spec:
       # shadow mode validates and counts, touching no graph and no table, and
       # the role gains receive/delete rights on the ingress queue. The mapping
       # slice (6a-2) can widen this to the graph reader or a dedicated role by
-      # its own reviewed change.
+      # its own reviewed design note.
       serviceAccountName: {{ include "khalifa.serviceAccountName" (dict "root" . "key" "policyEvaluator" "suffix" "policy-evaluator") }}
       automountServiceAccountToken: {{ .Values.serviceAccounts.policyEvaluator.automountServiceAccountToken }}
       {{- with .Values.imagePullSecrets }}
