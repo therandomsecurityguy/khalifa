@@ -238,8 +238,9 @@ run "data_plane" {
   }
 
   assert {
-    # The recompute worker reuses this role, so the pin covers the queue it
-    # drains as well as the Neptune access the evaluation needs.
+    # The recompute and detection-ingress workers reuse this role, so the pin
+    # covers the queues they drain and the targeted re-run signal as well as
+    # the Neptune access the evaluation needs.
     condition = toset(flatten([
       for statement in jsondecode(aws_iam_role_policy.policy_evaluator.policy).Statement :
       flatten([statement.Action])
@@ -253,8 +254,9 @@ run "data_plane" {
       "sqs:GetQueueAttributes",
       "sqs:GetQueueUrl",
       "sqs:ReceiveMessage",
+      "sqs:SendMessage",
     ])
-    error_message = "The policy evaluator policy must contain exactly the Neptune read/write/delete actions, the recompute queue drain rights, and nothing else."
+    error_message = "The policy evaluator policy must contain exactly the Neptune read/write/delete actions, the queue drain rights, the targeted re-run send, and nothing else."
   }
 
   assert {
