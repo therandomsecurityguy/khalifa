@@ -234,6 +234,9 @@ export function validateRuntime(command: RuntimeCommand, environment: NodeJS.Pro
   if (command === 'detection-ingress') {
     required(environment, 'AWS_REGION');
     required(environment, 'DETECTION_INGRESS_QUEUE_URL');
+    // The read-only finding mapping connects to the graph; without the
+    // endpoint the worker would run without half its slice.
+    required(environment, 'NEPTUNE_ENDPOINT');
     // Shadow mode classifies against the collection scope, so a missing or
     // malformed scope must fail the worker before it consumes anything.
     parseCollectionConfig(environment);

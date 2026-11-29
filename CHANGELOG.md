@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Phase 6 detection ingress mapping (slice 6a-2)
+
+### Added
+
+- **Read-only finding→resource mapping (detection ingress shadow)**: the `detection-ingress` worker now also maps each validated Security Hub finding against the live graph — id lookups only (vertex ids are resource ARNs), chunked at 50 ids — and reports shadow counters for the targeted re-run slice: `findingsMapped`, `findingsInGraph` (collection lag: how often the event's finding is already collected), `mappedResources`/`unmappedResources` (finding→resource pairs), `exposedMappedResources`, `rule018Hints` (findings matching RULE-018's predicates through an exposed primary resource), `skippedFindings`, and `failures`. Per batch the mapping is capped at 200 findings and 500 distinct resource ids; skipped findings are counted, a failed read counts a failure, and neither ever holds messages for redelivery (deletion precedes mapping). Nothing is enqueued or executed — evaluation cadence is unchanged. `NEPTUNE_ENDPOINT` is now required for the command (already present in the chart's config ConfigMap), the worker reuses the policy-evaluator IRSA role's existing Neptune read grant (no IAM delta), query literals are escaped, and ids carrying control characters are skipped rather than embedded. OPERATIONAL.md's detection-ingress runbook documents the counters and caps.
+
 ## [Unreleased] - Phase 6 detection ingress (shadow mode)
 
 ### Added

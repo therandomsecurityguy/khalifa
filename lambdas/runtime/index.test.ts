@@ -36,6 +36,7 @@ const recomputeEnvironment = {
 
 const detectionIngressEnvironment = {
   AWS_REGION: 'us-west-2',
+  NEPTUNE_ENDPOINT: 'cluster:8182',
   COLLECTION_ACCOUNT_IDS: '111122223333',
   COLLECTION_REGIONS: 'us-west-2',
   DETECTION_INGRESS_QUEUE_URL:
@@ -119,7 +120,14 @@ describe('Kubernetes runtime', () => {
     ).toThrow('DETECTION_INGRESS_QUEUE_URL is required');
     expect(() =>
       validateRuntime('detection-ingress', {
+        ...detectionIngressEnvironment,
+        NEPTUNE_ENDPOINT: '',
+      })
+    ).toThrow('NEPTUNE_ENDPOINT is required');
+    expect(() =>
+      validateRuntime('detection-ingress', {
         AWS_REGION: 'us-west-2',
+        NEPTUNE_ENDPOINT: 'cluster:8182',
         DETECTION_INGRESS_QUEUE_URL: detectionIngressEnvironment.DETECTION_INGRESS_QUEUE_URL,
       })
     ).toThrow('COLLECTION_ACCOUNT_IDS or COLLECTION_PARENT_IDS is required');

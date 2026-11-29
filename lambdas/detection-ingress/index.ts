@@ -1,6 +1,17 @@
 import { DeleteMessageCommand, ReceiveMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { parseCollectionConfig } from '../shared/account-inventory';
 import { Logger } from '../shared/types';
+import {
+  addMappingResult,
+  createMappingClient,
+  emptyMappingResult,
+  extractFindingTarget,
+  mapSecurityHubFindings,
+  securityHubFindings,
+  type FindingMappingInput,
+  type MappingQueryClient,
+  type MappingResult,
+} from './mapping';
 
 // Detection ingress (Phase 6 slice 6a-1, shadow mode): Security Hub findings
 // arrive as EventBridge events from the operator-wired rules in the audit
@@ -183,11 +194,15 @@ export interface DetectionIngressResult {
   unverifiedFindings: number;
   /** Messages left on the queue for redelivery after an unexpected failure. */
   redelivered: number;
+  /** Read-only finding→resource mapping counters (slice 6a-2). */
+  mapping: MappingResult;
 }
 
 export interface DetectionIngressDependencies {
   sqsClient?: SQSClient;
   classify?: typeof classifySecurityHubEnvelope;
+  /** Mapping reads; when absent (or NEPTUNE_ENDPOINT unset) mapping is skipped. */
+  mappingClient?: MappingQueryClient;
   signal?: AbortSignal;
 }
 
@@ -200,6 +215,7 @@ interface BatchTally {
   unverified: number;
   deleted: number;
   redelivered: number;
+  mapping?: MappingResult;
 }
 
 function recordReason(reasons: Map<string, number>, reason: string): void {
@@ -271,6 +287,7 @@ export async function runDetectionIngress(
     unmappedFindings: 0,
     unverifiedFindings: 0,
     redelivered: 0,
+    mapping: emptyMappingResult(),
   };
   if (scope.parentScoped) {
     logger.warn(
@@ -279,78 +296,120 @@ export async function runDetectionIngress(
     );
   }
 
-  while (!signal?.aborted) {
-    const response = await sqsClient.send(
-      new ReceiveMessageCommand({
-        QueueUrl: queueUrl,
-        MaxNumberOfMessages: MAX_MESSAGES,
-        WaitTimeSeconds: 20,
-      }),
-      signal ? { abortSignal: signal } : undefined
-    );
-    const messages = response.Messages || [];
-    if (messages.length === 0) continue;
-    result.messages += messages.length;
+  // The mapping client is constructed only when no client was injected and the
+  // endpoint is configured; a caller-managed client owns its own connection.
+  const constructedMappingClient = dependencies.mappingClient
+    ? undefined
+    : environment.NEPTUNE_ENDPOINT?.trim()
+      ? createMappingClient(environment.NEPTUNE_ENDPOINT, environment.AWS_REGION)
+      : undefined;
+  const mappingClient: MappingQueryClient | undefined =
+    dependencies.mappingClient ?? constructedMappingClient;
+  if (!mappingClient) {
+    logger.warn('NEPTUNE_ENDPOINT is not configured; finding mapping is disabled for this run');
+  }
+  if (constructedMappingClient) await constructedMappingClient.connect();
 
-    const batch: BatchTally = {
-      accepted: 0,
-      rejected: 0,
-      findings: 0,
-      rejectedFindings: 0,
-      unmapped: 0,
-      unverified: 0,
-      deleted: 0,
-      redelivered: 0,
-    };
-    const reasons = new Map<string, number>();
-
-    for (const message of messages) {
-      let classification: EnvelopeClassification;
-      try {
-        const body = parseMessageBody(message.Body);
-        classification = body.parsed
-          ? classify(body.event, scope)
-          : { status: 'rejected', reason: 'invalid-json', findings: [] };
-      } catch (error) {
-        // An invalid body is a rejection the classification returns, so
-        // anything thrown here is a defect. Leave the message for redelivery
-        // rather than deleting the only evidence of it.
-        batch.redelivered += 1;
-        result.redelivered += 1;
-        logger.error(
-          `Detection envelope processing failed; leaving message for redelivery: ${error}`
-        );
-        continue;
-      }
-
-      tallyClassification(classification, result, batch, reasons);
-
-      if (!message.ReceiptHandle) {
-        // Cannot delete or redeliver explicitly; the visibility timeout
-        // returns it to the queue.
-        batch.redelivered += 1;
-        result.redelivered += 1;
-        logger.warn('Detection ingress message is missing its receipt handle');
-        continue;
-      }
-      await sqsClient.send(
-        new DeleteMessageCommand({ QueueUrl: queueUrl, ReceiptHandle: message.ReceiptHandle })
+  try {
+    while (!signal?.aborted) {
+      const response = await sqsClient.send(
+        new ReceiveMessageCommand({
+          QueueUrl: queueUrl,
+          MaxNumberOfMessages: MAX_MESSAGES,
+          WaitTimeSeconds: 20,
+        }),
+        signal ? { abortSignal: signal } : undefined
       );
-      batch.deleted += 1;
-    }
+      const messages = response.Messages || [];
+      if (messages.length === 0) continue;
+      result.messages += messages.length;
 
-    logger.info('Detection ingress shadow batch', {
-      received: messages.length,
-      deleted: batch.deleted,
-      acceptedEnvelopes: batch.accepted,
-      rejectedEnvelopes: batch.rejected,
-      findings: batch.findings,
-      rejectedFindings: batch.rejectedFindings,
-      unmappedFindings: batch.unmapped,
-      unverifiedFindings: batch.unverified,
-      redelivered: batch.redelivered,
-      ...(reasons.size > 0 ? { reasons: Object.fromEntries(reasons) } : {}),
-    });
+      const batch: BatchTally = {
+        accepted: 0,
+        rejected: 0,
+        findings: 0,
+        rejectedFindings: 0,
+        unmapped: 0,
+        unverified: 0,
+        deleted: 0,
+        redelivered: 0,
+      };
+      const reasons = new Map<string, number>();
+      const targets: FindingMappingInput[] = [];
+
+      for (const message of messages) {
+        let classification: EnvelopeClassification;
+        let rawFindings: unknown[] = [];
+        try {
+          const body = parseMessageBody(message.Body);
+          if (body.parsed) {
+            classification = classify(body.event, scope);
+            if (classification.status === 'accepted') {
+              rawFindings = securityHubFindings(body.event);
+            }
+          } else {
+            classification = { status: 'rejected', reason: 'invalid-json', findings: [] };
+          }
+        } catch (error) {
+          // An invalid body is a rejection the classification returns, so
+          // anything thrown here is a defect. Leave the message for redelivery
+          // rather than deleting the only evidence of it.
+          batch.redelivered += 1;
+          result.redelivered += 1;
+          logger.error(
+            `Detection envelope processing failed; leaving message for redelivery: ${error}`
+          );
+          continue;
+        }
+
+        tallyClassification(classification, result, batch, reasons);
+
+        if (mappingClient && rawFindings.length > 0) {
+          classification.findings.forEach((entry, index) => {
+            if (entry.status === 'rejected') return;
+            const target = extractFindingTarget(rawFindings[index]);
+            if (target) targets.push(target);
+          });
+        }
+
+        if (!message.ReceiptHandle) {
+          // Cannot delete or redeliver explicitly; the visibility timeout
+          // returns it to the queue.
+          batch.redelivered += 1;
+          result.redelivered += 1;
+          logger.warn('Detection ingress message is missing its receipt handle');
+          continue;
+        }
+        // Deletion precedes mapping: classified messages are done with, and a
+        // mapping failure must never hold them for redelivery.
+        await sqsClient.send(
+          new DeleteMessageCommand({ QueueUrl: queueUrl, ReceiptHandle: message.ReceiptHandle })
+        );
+        batch.deleted += 1;
+      }
+
+      if (mappingClient && targets.length > 0) {
+        batch.mapping = await mapSecurityHubFindings(targets, mappingClient);
+        addMappingResult(result.mapping, batch.mapping);
+      }
+
+      logger.info('Detection ingress shadow batch', {
+        received: messages.length,
+        deleted: batch.deleted,
+        acceptedEnvelopes: batch.accepted,
+        rejectedEnvelopes: batch.rejected,
+        findings: batch.findings,
+        rejectedFindings: batch.rejectedFindings,
+        unmappedFindings: batch.unmapped,
+        unverifiedFindings: batch.unverified,
+        redelivered: batch.redelivered,
+        ...(batch.mapping ? { mapping: batch.mapping } : {}),
+        ...(reasons.size > 0 ? { reasons: Object.fromEntries(reasons) } : {}),
+      });
+    }
+  } finally {
+    // Safe when the connection never opened; a no-op close otherwise.
+    if (constructedMappingClient) await constructedMappingClient.close();
   }
 
   logger.info('Detection ingress shadow totals', { ...result });
