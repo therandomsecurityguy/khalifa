@@ -17,6 +17,7 @@
     "compliance",
     "reconciliation",
     "recomputeWorker",
+    "detectionIngress",
     "threatIntelImport",
     "flowLogAnalyzer",
     "cloudtrailAnalyzer",
@@ -242,6 +243,7 @@
       }
     },
     "recomputeWorker": { "$ref": "#/definitions/recomputeWorker" },
+    "detectionIngress": { "$ref": "#/definitions/detectionIngress" },
     "threatIntelImport": { "$ref": "#/definitions/cronJob" },
     "flowLogAnalyzer": { "$ref": "#/definitions/cronJob" },
     "cloudtrailAnalyzer": { "$ref": "#/definitions/cronJob" },
@@ -583,6 +585,18 @@
         "resources": { "$ref": "#/definitions/resources" }
       }
     },
+    "detectionIngress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["image", "replicas", "podAnnotations", "podLabels", "resources"],
+      "properties": {
+        "image": { "$ref": "#/definitions/image" },
+        "replicas": { "type": "integer", "minimum": 1 },
+        "podAnnotations": { "$ref": "#/definitions/stringMap" },
+        "podLabels": { "$ref": "#/definitions/stringMap" },
+        "resources": { "$ref": "#/definitions/resources" }
+      }
+    },
     "collection": {
       "type": "object",
       "additionalProperties": false,
@@ -596,7 +610,8 @@
         "retryDelayMs",
         "graphWriterTimeoutMs",
         "incrementalQueueUrl",
-        "recomputeQueueUrl"
+        "recomputeQueueUrl",
+        "detectionIngressQueueUrl"
       ],
       "properties": {
         "homeAccountId": { "type": "string", "pattern": "^$|^[0-9]{12}$" },
@@ -632,6 +647,10 @@
           "pattern": "^$|^https://sqs\\.[a-z0-9-]+\\.amazonaws\\.com/[0-9]{12}/[A-Za-z0-9_.-]+$"
         },
         "recomputeQueueUrl": {
+          "type": "string",
+          "pattern": "^$|^https://sqs\\.[a-z0-9-]+\\.amazonaws\\.com/[0-9]{12}/[A-Za-z0-9_.-]+$"
+        },
+        "detectionIngressQueueUrl": {
           "type": "string",
           "pattern": "^$|^https://sqs\\.[a-z0-9-]+\\.amazonaws\\.com/[0-9]{12}/[A-Za-z0-9_.-]+$"
         },

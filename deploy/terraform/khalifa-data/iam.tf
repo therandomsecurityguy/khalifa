@@ -771,6 +771,20 @@ resource "aws_iam_role_policy" "policy_evaluator" {
         ]
         Resource = [aws_sqs_queue.recompute.arn]
       },
+      {
+        # The detection-ingress worker runs as this role too and drains the
+        # ingress queue (shadow mode: envelope validation and counts only).
+        Sid    = "DetectionIngressQueue"
+        Effect = "Allow"
+        Action = [
+          "sqs:ChangeMessageVisibility",
+          "sqs:DeleteMessage",
+          "sqs:GetQueueAttributes",
+          "sqs:GetQueueUrl",
+          "sqs:ReceiveMessage",
+        ]
+        Resource = [aws_sqs_queue.detection_ingress.arn]
+      },
     ]
   })
 }

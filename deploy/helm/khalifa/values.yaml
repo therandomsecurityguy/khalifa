@@ -142,6 +142,9 @@ collection:
   graphWriterTimeoutMs: 30000
   incrementalQueueUrl: ''
   recomputeQueueUrl: ''
+  # Detection-ingress queue for operator-wired Security Hub finding events
+  # (shadow mode: envelopes are validated and counted, nothing runs).
+  detectionIngressQueueUrl: ''
   # GuardDuty findings are read from the delegated administrator's detectors
   # after each organization sweep. Empty leaves it off; its member role needs
   # guardduty:ListFindings and GetFindings first.
@@ -346,6 +349,19 @@ recomputeWorker:
   # Minimum seconds between event-triggered policy evaluations; messages that
   # arrive sooner are deleted as covered by the run that just happened.
   minIntervalSeconds: 900
+  replicas: 1
+  podAnnotations: {}
+  podLabels: {}
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+
+detectionIngress:
+  image: ''
   replicas: 1
   podAnnotations: {}
   podLabels: {}

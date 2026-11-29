@@ -30,6 +30,7 @@ import {
 import { validateObservationDays } from '../flow-log-analyzer/src/queries';
 import { importThreatIntel, parseS3Uri, validateTtlDays } from '../threat-intel-import';
 import { recomputeMinIntervalSeconds, runRecomputeWorker } from '../recompute-worker';
+import { runDetectionIngress } from '../detection-ingress';
 
 export { createHttpGraphWriter } from '../shared/graph-writer-client';
 
@@ -43,6 +44,7 @@ export type RuntimeCommand =
   | 'flow-log-analyzer'
   | 'threat-intel-import'
   | 'recompute-worker'
+  | 'detection-ingress'
   | 'dspm-scanner'
   | 'policy-evaluator'
   | 'least-privilege-sweep';
@@ -58,6 +60,7 @@ interface RuntimeDependencies {
   analyzeFlowLogs?: typeof analyzeFlowLogs;
   importThreatIntel?: typeof importThreatIntel;
   runRecomputeWorker?: typeof runRecomputeWorker;
+  runDetectionIngress?: typeof runDetectionIngress;
   runDspm?: typeof runDspmScan;
   runPolicyEvaluation?: typeof runPolicyEvaluation;
   runLeastPrivilegeSweep?: typeof runLeastPrivilegeSweep;
@@ -77,6 +80,7 @@ const commands = new Set<RuntimeCommand>([
   'flow-log-analyzer',
   'threat-intel-import',
   'recompute-worker',
+  'detection-ingress',
   'dspm-scanner',
   'policy-evaluator',
   'least-privilege-sweep',
@@ -94,6 +98,7 @@ Commands:
   flow-log-analyzer        Aggregate VPC flow logs into TrafficObservations
   threat-intel-import      Import customer threat-intel lists into ThreatIndicators
   recompute-worker         Drain the recompute queue and re-run policy evaluation
+  detection-ingress        Drain the detection-ingress queue (Security Hub findings shadow mode)
   dspm-scanner             Scan S3 objects and Lambda env vars for secrets
   policy-evaluator         Resolve effective permissions and escalation paths once
   least-privilege-sweep     Rightsize over-permissioned principals once`;
@@ -224,6 +229,14 @@ export function validateRuntime(command: RuntimeCommand, environment: NodeJS.Pro
     required(environment, 'RECOMPUTE_QUEUE_URL');
     required(environment, 'NEPTUNE_ENDPOINT');
     recomputeMinIntervalSeconds(environment);
+    return;
+  }
+  if (command === 'detection-ingress') {
+    required(environment, 'AWS_REGION');
+    required(environment, 'DETECTION_INGRESS_QUEUE_URL');
+    // Shadow mode classifies against the collection scope, so a missing or
+    // malformed scope must fail the worker before it consumes anything.
+    parseCollectionConfig(environment);
     return;
   }
   if (command === 'threat-intel-import') {
@@ -697,6 +710,11 @@ export async function runCommand(
       signal,
     });
     logger.info('Recompute worker stopped', summary);
+  } else if (command === 'detection-ingress') {
+    const summary = await (dependencies.runDetectionIngress || runDetectionIngress)(environment, {
+      signal,
+    });
+    logger.info('Detection ingress worker stopped', summary);
   } else if (command === 'dspm-scanner') {
     const summary = await (dependencies.runDspm || runDspmScan)({}, {}, environment);
     logger.info('DSPM scan complete', summary);

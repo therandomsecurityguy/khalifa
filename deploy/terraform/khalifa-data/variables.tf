@@ -339,6 +339,20 @@ variable "neptune_max_capacity" {
   default     = 32
 }
 
+variable "detection_ingress_event_rule_arns" {
+  description = "EventBridge rule ARNs allowed to send detection findings (Security Hub) into the ingress queue. Empty keeps the queue fail-closed: no source can send until the operator names the exact rules (docs/phase6-defend-loop.md §3)."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for arn in var.detection_ingress_event_rule_arns :
+      can(regex("^arn:aws[a-z-]*:events:[a-z0-9-]+:[0-9]{12}:rule/[A-Za-z0-9._-]+$", arn))
+    ])
+    error_message = "Each entry must be an EventBridge rule ARN (arn:aws:events:region:account:rule/name)."
+  }
+}
+
 variable "tags" {
   description = "Additional tags for Khalifa data-plane resources."
   type        = map(string)
