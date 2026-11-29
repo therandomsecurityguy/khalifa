@@ -257,3 +257,4 @@ and in `CHANGELOG.md` under **Unreleased**:
 | Deployment validation                                          | [`scripts/validate-deployment-modules.sh`](scripts/validate-deployment-modules.sh)                                                         |
 | Contributing (humans)                                          | [`CONTRIBUTING.md`](CONTRIBUTING.md)                                                                                                       |
 | Vulnerability disclosure                                       | [`SECURITY.md`](SECURITY.md)                                                                                                               |
+| Defend loop (Phase 6) design and safety review                 | [`docs/phase6-defend-loop.md`](docs/phase6-defend-loop.md)                                                                                 |
