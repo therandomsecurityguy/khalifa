@@ -4,6 +4,7 @@ import {
   runDetectionIngress,
   type IngressScope,
 } from './index';
+import { emptyMappingResult } from './mapping';
 
 const scope: IngressScope = {
   accountIds: new Set(['111122223333']),
@@ -230,6 +231,7 @@ describe('runDetectionIngress', () => {
       unmappedFindings: 0,
       unverifiedFindings: 0,
       redelivered: 0,
+      mapping: emptyMappingResult(),
     });
     const deletes = sqs.sent.filter((entry) => entry.command === 'DeleteMessageCommand');
     expect(deletes).toHaveLength(2);
@@ -276,6 +278,7 @@ describe('runDetectionIngress', () => {
       unmappedFindings: 0,
       unverifiedFindings: 0,
       redelivered: 1,
+      mapping: emptyMappingResult(),
     });
     expect(sqs.sent.filter((entry) => entry.command === 'DeleteMessageCommand')).toHaveLength(0);
   });
@@ -284,5 +287,48 @@ describe('runDetectionIngress', () => {
     await expect(runDetectionIngress({}, {})).rejects.toThrow(
       'DETECTION_INGRESS_QUEUE_URL is required'
     );
+  });
+
+  it('maps findings read-only after deletion and counts the shadow results', async () => {
+    const controller = new AbortController();
+    const resourceArn = 'arn:aws:iam::111122223333:user/root';
+    const findingArn = 'arn:aws:securityhub:us-west-2:111122223333:finding/finding-1';
+    const event = envelope([
+      finding({
+        Id: 'finding-1',
+        Severity: { Label: 'CRITICAL' },
+        RecordState: 'ACTIVE',
+      }),
+    ]);
+    const sqs = sqsWithBatches([{ Messages: [message('1', event)] }], controller);
+    const queries: string[] = [];
+    const mappingClient = {
+      executeQuery: jest.fn(async (query: string) => {
+        queries.push(query);
+        if (query.includes(':finding/')) return [findingArn];
+        return [resourceArn];
+      }),
+    };
+
+    const result = await runDetectionIngress(environment, {
+      sqsClient: sqs as never,
+      mappingClient,
+      signal: controller.signal,
+    });
+
+    expect(result.mapping).toEqual({
+      findingsMapped: 1,
+      findingsInGraph: 1,
+      mappedResources: 1,
+      unmappedResources: 0,
+      exposedMappedResources: 1,
+      rule018Hints: 1,
+      skippedFindings: 0,
+      failures: 0,
+    });
+    // Existence, exposure, and finding-vertex lookups, in that order.
+    expect(queries).toHaveLength(3);
+    expect(queries[1]).toContain('is_internet_exposed');
+    expect(sqs.sent.filter((entry) => entry.command === 'DeleteMessageCommand')).toHaveLength(1);
   });
 });

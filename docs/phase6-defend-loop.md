@@ -133,6 +133,14 @@ Deliberate properties:
 | 6a-2  | Finding→resource mapping + targeted rule re-run enqueue                                              | Needs the mapping review (§5 items 1–3)       |
 | 6a-3  | Coverage statements in API/UI + OPERATIONAL runbook for wiring the EventBridge rules                 | Operator runbook reviewed                     |
 
+Implementation note (2026-11-29): 6a-2 shipped as its read-only half — the
+ingress worker maps finding resources to graph ids and measures collection lag,
+RULE-018 hint rates, and mapping caps, with **nothing enqueued or executed**
+(shadow discipline, one moving part per review). The targeted re-run queue and
+its bounded consumer land as their own slice before 6a-3, informed by the
+measured counters — in particular whether a targeted run alone suffices or a
+targeted collection trigger is needed when `findingsInGraph` is low.
+
 ## 4. Part 2 — Approval-gated response playbooks
 
 ### 4.1 Principles (non-negotiable)

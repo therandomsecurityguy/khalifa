@@ -297,12 +297,13 @@ The recompute worker is rendered only when `collection.recomputeQueueUrl` is set
 
 ### Runbook: Detection ingress (shadow mode)
 
-Phase 6's first slice (`docs/phase6-defend-loop.md` §3.5): a FIFO queue plus a
-worker that validates Security Hub finding envelopes and **counts only**.
-Nothing is written to the graph, no rule runs, and no event is forwarded —
-the slice exists to prove the wiring and produce honest traffic counts before
-any behavior is attached. The worker is rendered when
-`collection.detectionIngressQueueUrl` is set (Terraform wires it).
+Phase 6's ingress slices (`docs/phase6-defend-loop.md` §3.5): a FIFO queue plus
+a worker that validates Security Hub finding envelopes, counts what arrives,
+and maps each finding's resources against the graph **read-only** (slice 6a-2).
+Nothing is written to the graph, no rule runs, and no event is forwarded — the
+slices exist to prove the wiring and measure real traffic before behavior is
+attached. The worker is rendered when `collection.detectionIngressQueueUrl` is
+set (Terraform wires it).
 
 - Wiring (operator, explicit): in the Security Hub admin (audit) account,
   create an EventBridge rule matching `source: aws.securityhub` and
@@ -313,18 +314,33 @@ any behavior is attached. The worker is rendered when
   source can send (only services may send at all).
 - Worker: watch `Detection ingress shadow batch` and
   `Detection ingress shadow totals` in the detection-ingress pod. They carry
-  accepted/rejected envelopes, findings, unmapped findings, parent-scope
-  (unverified) findings, and rejection reasons.
+  the classification counters (accepted/rejected envelopes, findings,
+  unmapped findings, parent-scope unverified findings, rejection reasons) and
+  the mapping counters: `findingsMapped`, `findingsInGraph` (the collection
+  lag — how often an event's finding is already in the graph),
+  `mappedResources`/`unmappedResources` (finding→resource pairs found/absent),
+  `exposedMappedResources`, `rule018Hints` (would match RULE-018 through an
+  exposed primary resource), `skippedFindings`, and `failures`.
 - Bounds and failure behavior: at most 100 findings per message and 200
   resources per finding; malformed envelopes and findings are counted, logged,
-  and deleted (redelivery cannot improve them). An unexpected processing error
-  leaves the message for SQS redelivery; three receives land it in the
-  `<name_prefix>-khalifa-detection-ingress-dlq.fifo` DLQ.
-- Honesty: while this is the only ingress slice, evaluation cadence is exactly
-  the scheduled pipeline — enabling ingress changes nothing yet. Coverage
-  statements arrive with 6a-3; until then no surface claims near-real-time
-  coverage. Findings for accounts reachable only through `collection_parent_ids`
-  are counted with unverified scope (shadow mode does not call Organizations).
+  and deleted (redelivery cannot improve them). Mapping is capped per batch at
+  200 findings and 500 distinct resource ids, queried as id lookups in chunks
+  of 50; findings beyond a cap (or with unescapable ids) are counted as
+  skipped. A failed mapping read is counted as a failure and never holds
+  messages for redelivery — deletion precedes mapping. An unexpected
+  processing error in classification leaves the message for SQS redelivery;
+  three receives land it in the `<name_prefix>-khalifa-detection-ingress-dlq.fifo`
+  DLQ.
+- Reading the counters: `findingsInGraph` near zero means events arrive ahead
+  of the collector, so a targeted re-run alone would find nothing new — that
+  measurement decides whether the next slice (targeted re-run queue + bounded
+  consumer) also needs a targeted collection trigger. `rule018Hints` sizes how
+  much work the re-run would be.
+- Honesty: evaluation cadence is exactly the scheduled pipeline — nothing is
+  enqueued or executed yet. Coverage statements arrive with 6a-3; until then no
+  surface claims near-real-time coverage. Findings for accounts reachable only
+  through `collection_parent_ids` are counted with unverified scope (shadow
+  mode does not call Organizations).
 
 ## I. Graph Query Profiling
 
