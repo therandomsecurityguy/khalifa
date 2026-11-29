@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Phase 6 design and safety review
+
+### Added
+
+- **Defend-loop design and safety review** (`docs/phase6-defend-loop.md`): the Phase 6 plan, grounded in what already exists (operator-wired EventBridge → FIFO → incremental collector → bounded recompute; single-rule runs; the access-review decision pattern). Part 1 proposes near-real-time detection ingress — Security Hub/GuardDuty findings as **triggers only** (never direct graph writes), with dedup, caps, DLQ/heartbeat/lag alarms, honest coverage statements, and the scheduled pipeline as the floor. Part 2 proposes approval-gated response playbooks: server-side proposals with mandatory expiry, Admin-only single-use approvals, execution that re-verifies freshness, shadow-first rollout, per-action design notes, daily caps and kill switches, and an explicit excluded list. The safety review treats the loop itself as an attack surface (weaponized remediation, forged/replayed approvals, confused deputy, stale evidence, ingress spoofing, approver identity) with required mitigations and tests. No code; the open questions at the end need operator decisions before implementation.
+
 ## [Unreleased] - Questionnaire knowledge base (Phase 5)
 
 ### Added
