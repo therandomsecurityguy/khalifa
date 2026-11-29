@@ -297,6 +297,11 @@ export default function AttackPathsPage() {
                 </p>
               )}
               {ready && results && (
+                <p className="mb-3 text-xs text-gray-500" data-testid="ingress-note">
+                  {results.ingress.note}
+                </p>
+              )}
+              {ready && results && (
                 <AttackGraph
                   paths={results.paths}
                   entries={results.entries}

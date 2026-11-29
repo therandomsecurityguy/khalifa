@@ -26,6 +26,13 @@ function result(overrides: Partial<AttackPathSearchResponse> = {}): AttackPathSe
     entries: {},
     truncated: false,
     coverage: { level: 'fresh', note: 'Newest complete collection 1.2h ago.' },
+    ingress: {
+      enabled: false,
+      sources: [],
+      lastEventAt: null,
+      lagSeconds: null,
+      note: 'Detection ingress is not configured, so findings are evaluated at the scheduled cadence — nothing about the data is missing.',
+    },
     ...overrides,
   };
 }
@@ -272,6 +279,7 @@ describe('AttackPathsPage', () => {
       render(<AttackPathsPage />);
 
       expect(await screen.findByTestId('coverage-note')).toHaveTextContent('stale evidence');
+      expect(screen.getByTestId('ingress-note')).toHaveTextContent('scheduled cadence');
     });
   });
 });

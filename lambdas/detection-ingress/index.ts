@@ -5,7 +5,9 @@ import {
   SQSClient,
 } from '@aws-sdk/client-sqs';
 import { parseCollectionConfig } from '../shared/account-inventory';
+import type { GraphWriter } from '../shared/graph-batch-writer';
 import { Logger } from '../shared/types';
+import { HEARTBEAT_MIN_INTERVAL_MS, defaultHeartbeatWriter, heartbeatNode } from './heartbeat';
 import {
   addMappingResult,
   createMappingClient,
@@ -204,6 +206,12 @@ export interface DetectionIngressResult {
   mapping: MappingResult;
   /** Targeted re-run enqueue counters (ingress producer side). */
   targeted: TargetedCounters;
+  /** Heartbeat graph writes (slice 6a-3); failures are best-effort losses. */
+  heartbeat: { writes: number; failures: number };
+}
+
+export function emptyHeartbeatCounters(): { writes: number; failures: number } {
+  return { writes: 0, failures: 0 };
 }
 
 export interface TargetedCounters {
@@ -257,6 +265,8 @@ export interface DetectionIngressDependencies {
   classify?: typeof classifySecurityHubEnvelope;
   /** Mapping reads; when absent (or NEPTUNE_ENDPOINT unset) mapping is skipped. */
   mappingClient?: MappingQueryClient;
+  /** Heartbeat writes; when absent (or the graph-writer env is unset) the heartbeat is skipped. */
+  writeGraph?: GraphWriter;
   signal?: AbortSignal;
 }
 
@@ -349,6 +359,7 @@ export async function runDetectionIngress(
     redelivered: 0,
     mapping: emptyMappingResult(),
     targeted: emptyTargetedCounters(),
+    heartbeat: emptyHeartbeatCounters(),
   };
   if (scope.parentScoped) {
     logger.warn(
@@ -370,6 +381,51 @@ export async function runDetectionIngress(
     logger.warn('NEPTUNE_ENDPOINT is not configured; finding mapping is disabled for this run');
   }
   if (constructedMappingClient) await constructedMappingClient.connect();
+
+  const writeGraph = dependencies.writeGraph ?? defaultHeartbeatWriter(environment);
+  if (!writeGraph) {
+    logger.warn(
+      'GRAPH_WRITER_URL/GRAPH_WRITER_TOKEN are not configured; the heartbeat is disabled for this run'
+    );
+  }
+  const startedAt = new Date().toISOString();
+  let heartbeatWrittenAt = 0;
+  let heartbeatEventAt: string | null = null;
+
+  // Best-effort and throttled: the startup write reports "on, no events yet";
+  // the first recorded event flushes immediately; after that at most one write
+  // per HEARTBEAT_MIN_INTERVAL_MS keeps a storm from becoming a write storm.
+  const writeHeartbeat = async (lastEventAt: string | null): Promise<void> => {
+    if (!writeGraph) return;
+    const nowMs = Date.now();
+    if (
+      heartbeatWrittenAt !== 0 &&
+      nowMs - heartbeatWrittenAt < HEARTBEAT_MIN_INTERVAL_MS &&
+      heartbeatEventAt !== null
+    ) {
+      return;
+    }
+    try {
+      await writeGraph({
+        nodes: [
+          heartbeatNode(environment, {
+            startedAt,
+            lastEventAt,
+            updatedAt: new Date().toISOString(),
+          }),
+        ],
+        edges: [],
+        observedAt: new Date().toISOString(),
+      });
+      heartbeatWrittenAt = nowMs;
+      heartbeatEventAt = lastEventAt;
+      result.heartbeat.writes += 1;
+    } catch (error) {
+      result.heartbeat.failures += 1;
+      logger.warn(`Heartbeat write failed; continuing: ${error}`);
+    }
+  };
+  await writeHeartbeat(null);
 
   try {
     while (!signal?.aborted) {
@@ -480,6 +536,8 @@ export async function runDetectionIngress(
           }
         }
       }
+
+      await writeHeartbeat(new Date().toISOString());
 
       logger.info('Detection ingress shadow batch', {
         received: messages.length,

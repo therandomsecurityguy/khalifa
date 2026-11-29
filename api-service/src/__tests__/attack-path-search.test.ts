@@ -4,9 +4,15 @@ import type { GraphVertex } from '../types';
 const searchAttackPaths = jest.fn();
 const getTrustedPrincipals = jest.fn();
 const listCollectionCoverage = jest.fn();
+const getDetectionIngressHeartbeat = jest.fn().mockResolvedValue(null);
 
 jest.mock('../services/api-dependencies', () => ({
-  getApiNeptuneClient: () => ({ searchAttackPaths, getTrustedPrincipals, listCollectionCoverage }),
+  getApiNeptuneClient: () => ({
+    searchAttackPaths,
+    getTrustedPrincipals,
+    listCollectionCoverage,
+    getDetectionIngressHeartbeat,
+  }),
 }));
 
 let route: typeof import('../routes/attack-paths');
@@ -71,6 +77,28 @@ describe('GET /attack-paths/search', () => {
     ]);
     expect(res.body.entries).toEqual({ i: { kind: 'internet' } });
     expect(res.body.truncated).toBe(false);
+    expect(res.body.ingress).toMatchObject({ enabled: false, sources: [] });
+  });
+
+  it('states ingress coverage from the worker heartbeat', async () => {
+    searchAttackPaths.mockResolvedValue([]);
+    getDetectionIngressHeartbeat.mockResolvedValue({
+      id: 'arn:aws:khalifa:us-west-2:111122223333:detection-ingress/heartbeat',
+      label: 'DetectionIngressHeartbeat',
+      properties: {
+        sources: 'securityhub',
+        last_event_at: new Date(Date.now() - 60_000).toISOString(),
+      },
+    });
+
+    const res = await call({ from: 'internet', to: 'restricted' });
+
+    expect(res.body.ingress).toMatchObject({
+      enabled: true,
+      sources: ['securityhub'],
+      lagSeconds: expect.any(Number),
+    });
+    expect(res.body.ingress.lastEventAt).toEqual(expect.any(String));
   });
 
   it('counts a managed-policy chain (policy, document, statement) as one hop', async () => {

@@ -11,6 +11,7 @@ import {
 } from '@khalifa/risk-engine';
 import { getApiNeptuneClient } from '../services/api-dependencies';
 import { graphCoverage } from '../services/coverage';
+import { ingressStatement } from '../services/ingress';
 import type { AttackPathStart, AttackPathTarget } from '../services/neptune-client';
 import type { AttackPathEntry, AttackPathSimulationResponse, GraphVertex } from '../types';
 
@@ -119,7 +120,10 @@ export async function searchAttackPaths(req: Request, res: Response): Promise<vo
     let truncated = failures.length > 0 || results.some((result) => result.length >= limit);
     // A stale graph tempers the likelihood of every path it yielded, and the
     // statement travels with the results (same as simulate and scenarios).
-    const coverage = await graphCoverage(neptuneClient);
+    const [coverage, ingress] = await Promise.all([
+      graphCoverage(neptuneClient),
+      ingressStatement(neptuneClient),
+    ]);
     // Same scoring as the rule runner, so the explorer and Issues agree on
     // severity and on the path likelihood.
     const paths = found
@@ -170,7 +174,7 @@ export async function searchAttackPaths(req: Request, res: Response): Promise<vo
       })
     );
 
-    res.json({ from, to, maxPathLength: maxLen, paths, entries, truncated, coverage });
+    res.json({ from, to, maxPathLength: maxLen, paths, entries, truncated, coverage, ingress });
   } catch (error) {
     if (
       error instanceof Error &&
@@ -215,7 +219,10 @@ export async function simulateAttackPaths(req: Request, res: Response): Promise<
       });
     const truncated = paths.length > MAX_SIMULATION_PATHS;
     const bounded = paths.slice(0, MAX_SIMULATION_PATHS);
-    const coverage = await graphCoverage(neptuneClient);
+    const [coverage, ingress] = await Promise.all([
+      graphCoverage(neptuneClient),
+      ingressStatement(neptuneClient),
+    ]);
 
     const byEdge = new Map<
       string,
@@ -256,6 +263,7 @@ export async function simulateAttackPaths(req: Request, res: Response): Promise<
       totalPaths: bounded.length,
       truncated,
       coverage,
+      ingress,
       edges: [...byEdge.values()]
         .sort((a, b) => b.pathsUsing - a.pathsUsing || b.worstLikelihood - a.worstLikelihood)
         .slice(0, MAX_SIMULATION_EDGES)

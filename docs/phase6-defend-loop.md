@@ -140,7 +140,10 @@ scheduled run's context, a minimum interval, redeliver-on-skip, DLQ) for
 findings **already collected**. A not-yet-collected finding is counted
 (`rule018Hints`) but not runnable, and a targeted collection trigger is
 deliberately not built; the `findingsInGraph` / `runnableFindings` counters
-decide whether it is needed. 6a-3 (coverage statements) follows.
+decide whether it is needed. 6a-3 shipped the heartbeat + `ingress` coverage
+statements on `/issues`, `/attack-paths/*` and `/ai/shadow` (API and UI), so
+every consuming surface states whether ingress is on. Part 2 (6b-1: response
+proposals in shadow mode) is next.
 
 ## 4. Part 2 — Approval-gated response playbooks
 

@@ -8,6 +8,7 @@ import {
 import { parseBoundedInteger } from '../middleware/gremlin-validator';
 import { getApiNeptuneClient } from '../services/api-dependencies';
 import { nextRuns } from '../services/cron';
+import { ingressStatement } from '../services/ingress';
 import { outsidePrincipals } from './attack-paths';
 import type {
   AttackPathEntry,
@@ -62,13 +63,17 @@ export async function listIssues(req: Request, res: Response): Promise<void> {
       nextToken,
     };
 
-    const response = await issueStore.listIssues(query);
+    const [response, ingress] = await Promise.all([
+      issueStore.listIssues(query),
+      ingressStatement(neptuneClient),
+    ]);
 
     res.json({
       ...response,
       items: response.items.map((issue) =>
         issue.status === 'open' ? { ...issue, slo: issueSlo(issue) } : issue
       ),
+      ingress,
     });
   } catch (error) {
     if (

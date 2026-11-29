@@ -1,9 +1,10 @@
 import type { Request, Response } from 'express';
 
 const executeStaticQuery = jest.fn();
+const getDetectionIngressHeartbeat = jest.fn().mockResolvedValue(null);
 
 jest.mock('../services/api-dependencies', () => ({
-  getApiNeptuneClient: () => ({ executeStaticQuery }),
+  getApiNeptuneClient: () => ({ executeStaticQuery, getDetectionIngressHeartbeat }),
 }));
 
 let route: typeof import('../routes/attack-scenarios');
@@ -81,6 +82,7 @@ describe('attack scenarios routes', () => {
       matchedSteps: 1,
       totalSteps: 4,
     });
+    expect(res.body.ingress).toMatchObject({ enabled: false, sources: [] });
     const crown = res.body.steps.find((step: any) => step.ruleId === 'RULE-005');
     expect(crown).toMatchObject({ matchedPaths: 1, truncated: false });
     expect(crown.resources).toEqual(['ec2', 'bucket']);

@@ -1,9 +1,10 @@
 import type { Request, Response } from 'express';
 
 const executeStaticQuery = jest.fn();
+const getDetectionIngressHeartbeat = jest.fn().mockResolvedValue(null);
 
 jest.mock('../services/api-dependencies', () => ({
-  getApiNeptuneClient: () => ({ executeStaticQuery }),
+  getApiNeptuneClient: () => ({ executeStaticQuery, getDetectionIngressHeartbeat }),
 }));
 
 let route: typeof import('../routes/attack-paths');
@@ -71,6 +72,7 @@ describe('GET /attack-paths/simulate', () => {
     expect(res.body.ruleId).toBe('RULE-005');
     expect(res.body.totalPaths).toBe(3);
     expect(res.body.truncated).toBe(false);
+    expect(res.body.ingress).toMatchObject({ enabled: false, sources: [] });
     // Equal counts keep insertion order: the first path's second hop, then the
     // alternative one.
     expect(res.body.edges.map((edge: any) => edge.id)).toEqual([

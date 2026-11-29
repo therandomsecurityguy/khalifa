@@ -25,6 +25,7 @@ export default function ShadowAiPage() {
     ])
   );
   const coverage = shadow.status === 'success' ? shadow.data.coverage : null;
+  const ingress = shadow.status === 'success' ? shadow.data.ingress : null;
   const anomalies = shadow.status === 'success' ? shadow.data.anomalies : [];
 
   return (
@@ -67,6 +68,9 @@ export default function ShadowAiPage() {
               </dl>
               <p className="mt-4 text-sm text-gray-600">
                 {FRESHNESS_NOTES[coverage?.freshness ?? 'unknown']}
+              </p>
+              <p className="mt-2 text-xs text-gray-500" data-testid="ingress-note">
+                {ingress?.note}
               </p>
             </Card>
 

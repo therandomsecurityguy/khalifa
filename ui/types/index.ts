@@ -204,6 +204,18 @@ export interface CoverageStatement {
   note: string;
 }
 
+// The detection-ingress statement every ingress-consuming surface shows:
+// whether ingress is on, which sources feed it, and how recent its last event
+// was. An absent heartbeat means off — the notes state the scheduled-cadence
+// fallback explicitly.
+export interface IngressStatement {
+  enabled: boolean;
+  sources: string[];
+  lastEventAt: string | null;
+  lagSeconds: number | null;
+  note: string;
+}
+
 export interface ObservedEndpoint {
   address: string;
   bytes?: number;
@@ -250,6 +262,7 @@ export interface AttackPathSimulationResponse {
   truncated: boolean;
   edges: AttackPathSimulationEdge[];
   coverage: CoverageStatement;
+  ingress: IngressStatement;
 }
 
 export interface AttackPathSearchResponse {
@@ -257,6 +270,7 @@ export interface AttackPathSearchResponse {
   to: AttackPathTarget;
   maxPathLength: number;
   coverage: CoverageStatement;
+  ingress: IngressStatement;
   paths: ScoredPath[];
   entries: Record<string, AttackPathEntry>;
   truncated: boolean;
@@ -358,6 +372,7 @@ export interface ShadowAiResponse {
     lastAnomalyObservedAt: string | null;
     freshness: 'fresh' | 'aging' | 'stale' | 'unknown';
   };
+  ingress: IngressStatement;
 }
 
 export type AiUseCaseStatus = 'draft' | 'approved' | 'retired';
@@ -616,6 +631,7 @@ export interface AttackScenarioRunResponse {
   totalSteps: number;
   steps: ScenarioStepRunResult[];
   coverage: CoverageStatement;
+  ingress: IngressStatement;
 }
 
 export interface RuleQualityItem {

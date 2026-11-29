@@ -52,6 +52,8 @@ spec:
                 name: {{ include "khalifa.fullname" . }}-config
             - configMapRef:
                 name: {{ include "khalifa.fullname" . }}-collection
+            {{- include "khalifa.collectionEnvSecrets" . | nindent 12 }}
+            {{- include "khalifa.extraExternalSecretRef" (dict "root" . "component" "detectionIngress" "already" (list (include "khalifa.collectorSecretName" .) (include "khalifa.graphWriterTokenSecretName" .))) | nindent 12 }}
           resources:
             {{- toYaml .Values.detectionIngress.resources | nindent 12 }}
           volumeMounts:

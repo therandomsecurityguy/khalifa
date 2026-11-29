@@ -2,6 +2,13 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Phase 6 ingress coverage statements (slice 6a-3)
+
+### Added
+
+- **Ingress heartbeat + coverage statements**: the `detection-ingress` worker now rewrites one operational-only graph vertex — `DetectionIngressHeartbeat` (`arn:aws:khalifa:<region>:<home account>:detection-ingress/heartbeat`, timestamps and source names only, never event content) — through the graph-writer service on startup, immediately for its first recorded event, and at most once per 10 s afterwards; failed writes are counted (`heartbeat.writes`/`heartbeat.failures`) and never break processing. The API reads it into an `ingress` block (`{ enabled, sources, lastEventAt, lagSeconds, note }`) on `GET /issues`, `GET /attack-paths/search`, the attack-path simulation, and `GET /ai/shadow` — an absent heartbeat states the scheduled-cadence fallback explicitly ("nothing about the data is missing, it just appears later"), connected-but-no-events says exactly that, and an unreadable graph is a stated read failure. The UI renders the statement on the issues list, the attack-path explorer, attack scenarios, and the shadow-AI coverage card.
+- **Network policy completion**: `detection-ingress` and `targeted-rerun` are now in the chart's per-component egress policies (DNS, in-VPC Neptune, public 443 per the module's lists) and `detection-ingress` is allowed to reach graph-writer for the heartbeat; the schema's component enum and the module's `networkPolicies.egressCidrs` component lists gain both names. The detection-ingress Deployment mounts the existing collector/graph-writer secret references like the other writers.
+
 ## [Unreleased] - Phase 6 targeted re-runs (ingress slice 6a-2, consumer)
 
 ### Added
