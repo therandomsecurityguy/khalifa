@@ -242,6 +242,13 @@ export function validateRuntime(command: RuntimeCommand, environment: NodeJS.Pro
     // The read-only finding mapping connects to the graph; without the
     // endpoint the worker would run without half its slice.
     required(environment, 'NEPTUNE_ENDPOINT');
+    // The heartbeat names the deployment and writes through the graph-writer
+    // service, like every other writer.
+    if (!/^\d{12}$/.test(required(environment, 'HOME_ACCOUNT_ID'))) {
+      throw new Error('HOME_ACCOUNT_ID must be a valid 12-digit AWS account ID');
+    }
+    requiredUrl(environment, 'GRAPH_WRITER_URL');
+    requiredSecret(environment, 'GRAPH_WRITER_TOKEN');
     // Shadow mode classifies against the collection scope, so a missing or
     // malformed scope must fail the worker before it consumes anything.
     parseCollectionConfig(environment);

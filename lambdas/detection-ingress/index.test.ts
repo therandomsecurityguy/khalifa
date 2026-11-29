@@ -4,6 +4,7 @@ import {
   buildTargetedRerunMessage,
   classifySecurityHubEnvelope,
   detectionIngressScope,
+  emptyHeartbeatCounters,
   emptyTargetedCounters,
   runDetectionIngress,
   type IngressScope,
@@ -177,6 +178,7 @@ const environment = {
     'https://sqs.us-west-2.amazonaws.com/111122223333/khalifa-detection-ingress.fifo',
   COLLECTION_ACCOUNT_IDS: '111122223333',
   COLLECTION_REGIONS: 'us-west-2',
+  HOME_ACCOUNT_ID: '111122223333',
 };
 
 // Serves scripted receive batches, then aborts the loop so the test ends.
@@ -237,6 +239,7 @@ describe('runDetectionIngress', () => {
       redelivered: 0,
       mapping: emptyMappingResult(),
       targeted: emptyTargetedCounters(),
+      heartbeat: emptyHeartbeatCounters(),
     });
     const deletes = sqs.sent.filter((entry) => entry.command === 'DeleteMessageCommand');
     expect(deletes).toHaveLength(2);
@@ -285,6 +288,7 @@ describe('runDetectionIngress', () => {
       redelivered: 1,
       mapping: emptyMappingResult(),
       targeted: emptyTargetedCounters(),
+      heartbeat: emptyHeartbeatCounters(),
     });
     expect(sqs.sent.filter((entry) => entry.command === 'DeleteMessageCommand')).toHaveLength(0);
   });
@@ -430,6 +434,73 @@ describe('runDetectionIngress', () => {
       withheld: 0,
       sendFailures: 1,
     });
+    expect(sqs.sent.filter((entry) => entry.command === 'DeleteMessageCommand')).toHaveLength(1);
+  });
+
+  it('writes a startup heartbeat and flushes the first recorded event', async () => {
+    const controller = new AbortController();
+    const sqs = sqsWithBatches([{ Messages: [message('1', envelope([finding()]))] }], controller);
+    const writes: { nodes: unknown[] }[] = [];
+    const writeGraph = jest.fn(async (batch: { nodes: unknown[] }) => {
+      writes.push(batch);
+      return { written: batch.nodes.length };
+    });
+
+    const result = await runDetectionIngress(environment, {
+      sqsClient: sqs as never,
+      writeGraph: writeGraph as never,
+      signal: controller.signal,
+    });
+
+    expect(result.heartbeat).toEqual({ writes: 2, failures: 0 });
+    const startup = writes[0].nodes[0] as { label: string; properties: Record<string, unknown> };
+    expect(startup.label).toBe('DetectionIngressHeartbeat');
+    expect(startup.properties.last_event_at).toBe('');
+    expect(startup.properties.sources).toBe('securityhub');
+    const flushed = writes[1].nodes[0] as { properties: Record<string, unknown> };
+    expect(flushed.properties.last_event_at).not.toBe('');
+  });
+
+  it('throttles heartbeats inside the interval after the first event', async () => {
+    const controller = new AbortController();
+    const sqs = sqsWithBatches(
+      [
+        { Messages: [message('1', envelope([finding()]))] },
+        { Messages: [message('2', envelope([finding()]))] },
+      ],
+      controller
+    );
+    const writeGraph = jest.fn(async (batch: { nodes: unknown[] }) => ({
+      written: batch.nodes.length,
+    }));
+
+    const result = await runDetectionIngress(environment, {
+      sqsClient: sqs as never,
+      writeGraph: writeGraph as never,
+      signal: controller.signal,
+    });
+
+    // Startup + first event; the second batch lands inside the interval.
+    expect(result.heartbeat).toEqual({ writes: 2, failures: 0 });
+    expect(writeGraph).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts heartbeat failures without breaking processing', async () => {
+    const controller = new AbortController();
+    const sqs = sqsWithBatches([{ Messages: [message('1', envelope([finding()]))] }], controller);
+    const writeGraph = jest.fn(async () => {
+      throw new Error('graph-writer down');
+    });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    const result = await runDetectionIngress(environment, {
+      sqsClient: sqs as never,
+      writeGraph: writeGraph as never,
+      signal: controller.signal,
+    });
+
+    warn.mockRestore();
+    expect(result.heartbeat).toEqual({ writes: 0, failures: 2 });
     expect(sqs.sent.filter((entry) => entry.command === 'DeleteMessageCommand')).toHaveLength(1);
   });
 });

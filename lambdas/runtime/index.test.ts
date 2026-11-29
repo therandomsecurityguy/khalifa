@@ -37,6 +37,9 @@ const recomputeEnvironment = {
 const detectionIngressEnvironment = {
   AWS_REGION: 'us-west-2',
   NEPTUNE_ENDPOINT: 'cluster:8182',
+  HOME_ACCOUNT_ID: '111122223333',
+  GRAPH_WRITER_URL: 'http://graph-writer:8080',
+  GRAPH_WRITER_TOKEN: 'runtime-test-graph-token',
   COLLECTION_ACCOUNT_IDS: '111122223333',
   COLLECTION_REGIONS: 'us-west-2',
   DETECTION_INGRESS_QUEUE_URL:
@@ -133,8 +136,23 @@ describe('Kubernetes runtime', () => {
     ).toThrow('NEPTUNE_ENDPOINT is required');
     expect(() =>
       validateRuntime('detection-ingress', {
+        ...detectionIngressEnvironment,
+        HOME_ACCOUNT_ID: '123',
+      })
+    ).toThrow('HOME_ACCOUNT_ID must be a valid 12-digit AWS account ID');
+    expect(() =>
+      validateRuntime('detection-ingress', {
+        ...detectionIngressEnvironment,
+        GRAPH_WRITER_TOKEN: '',
+      })
+    ).toThrow('GRAPH_WRITER_TOKEN is required');
+    expect(() =>
+      validateRuntime('detection-ingress', {
         AWS_REGION: 'us-west-2',
         NEPTUNE_ENDPOINT: 'cluster:8182',
+        HOME_ACCOUNT_ID: '111122223333',
+        GRAPH_WRITER_URL: 'http://graph-writer:8080',
+        GRAPH_WRITER_TOKEN: 'runtime-test-graph-token',
         DETECTION_INGRESS_QUEUE_URL: detectionIngressEnvironment.DETECTION_INGRESS_QUEUE_URL,
       })
     ).toThrow('COLLECTION_ACCOUNT_IDS or COLLECTION_PARENT_IDS is required');

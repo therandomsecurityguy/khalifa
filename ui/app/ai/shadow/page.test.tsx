@@ -32,6 +32,13 @@ function response(overrides: Partial<ShadowAiResponse> = {}): ShadowAiResponse {
       lastAnomalyObservedAt: '2026-11-24T10:00:00Z',
       freshness: 'aging',
     },
+    ingress: {
+      enabled: false,
+      sources: [],
+      lastEventAt: null,
+      lagSeconds: null,
+      note: 'Detection ingress is not configured, so findings are evaluated at the scheduled cadence.',
+    },
     ...overrides,
   };
 }
@@ -48,6 +55,7 @@ describe('ShadowAiPage', () => {
     render(<ShadowAiPage />);
 
     expect(await screen.findByRole('heading', { name: 'Anomalies (1)' })).toBeInTheDocument();
+    expect(screen.getByTestId('ingress-note')).toHaveTextContent('scheduled cadence');
     expect(screen.getByText(/data events are enabled/)).toBeInTheDocument();
     expect(screen.getByText('payments-prod')).toBeInTheDocument();
     expect(

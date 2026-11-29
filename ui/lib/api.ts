@@ -9,6 +9,7 @@ import type {
   CatalogRule,
   EffectivePermissions,
   EscalationPath,
+  IngressStatement,
   IntegrationsStatus,
   JobOutput,
   Issue,
@@ -251,7 +252,7 @@ export function getSession(options: RequestOptions = {}): Promise<Session> {
 export function getIssues(
   filters: Record<string, unknown> = {},
   options: RequestOptions = {}
-): Promise<{ items: Issue[]; nextToken?: string; totalCount: number }> {
+): Promise<{ items: Issue[]; nextToken?: string; totalCount: number; ingress: IngressStatement }> {
   return request(`/issues${queryString(filters)}`, options);
 }
 

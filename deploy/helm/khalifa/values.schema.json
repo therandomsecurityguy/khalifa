@@ -925,7 +925,9 @@
                     "recompute-worker",
                     "dspm-scanner",
                     "policy-evaluator",
-                    "least-privilege-sweep"
+                    "least-privilege-sweep",
+                    "detection-ingress",
+                    "targeted-rerun"
                   ]
                 }
               }

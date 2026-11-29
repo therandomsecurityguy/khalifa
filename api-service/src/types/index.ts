@@ -112,6 +112,7 @@ export interface AttackPathSimulationResponse {
   truncated: boolean;
   edges: AttackPathSimulationEdge[];
   coverage: CoverageStatement;
+  ingress: IngressStatement;
 }
 
 // Metadata only: the API never returns a secret's description, tags, key ARN
@@ -247,6 +248,7 @@ export interface AttackScenarioRunResponse {
   totalSteps: number;
   steps: ScenarioStepRunResult[];
   coverage: CoverageStatement;
+  ingress: IngressStatement;
 }
 
 // Single source of truth lives with the likelihood it tempers.
@@ -257,6 +259,16 @@ export interface CoverageStatement {
   level: CoverageLevel;
   latestSuccessAt?: string;
   ageHours?: number;
+  note: string;
+}
+
+// Whether detection ingress is on, which sources feed it, and how recent its
+// last event was — the statement every ingress-consuming surface shows.
+export interface IngressStatement {
+  enabled: boolean;
+  sources: string[];
+  lastEventAt: string | null;
+  lagSeconds: number | null;
   note: string;
 }
 

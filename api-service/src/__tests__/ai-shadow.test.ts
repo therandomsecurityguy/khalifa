@@ -6,6 +6,7 @@ const listAiInventory = jest.fn();
 const getResource = jest.fn();
 const getNeighbors = jest.fn();
 const getOpenIssuesByResourceArn = jest.fn();
+const getDetectionIngressHeartbeat = jest.fn().mockResolvedValue(null);
 
 jest.mock('../services/api-dependencies', () => ({
   getApiNeptuneClient: () => ({
@@ -14,6 +15,7 @@ jest.mock('../services/api-dependencies', () => ({
     listAiInventory,
     getResource,
     getNeighbors,
+    getDetectionIngressHeartbeat,
   }),
 }));
 jest.mock('@khalifa/risk-engine', () => ({
@@ -89,6 +91,8 @@ describe('GET /ai/shadow', () => {
     expect(res.body.coverage.detail).toContain('OPERATIONAL.md');
     expect(res.body.coverage.detail).toContain('never claims data-plane completeness');
     expect(res.body.coverage.lastAnomalyObservedAt).toEqual(expect.any(String));
+    expect(res.body.ingress).toMatchObject({ enabled: false, sources: [] });
+    expect(res.body.ingress.note).toContain('scheduled cadence');
   });
 
   it('reports unknown freshness when the analyzer has left no marker', async () => {

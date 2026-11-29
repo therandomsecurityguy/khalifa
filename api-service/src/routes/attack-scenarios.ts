@@ -12,6 +12,7 @@ import {
 } from '@khalifa/risk-engine';
 import { getApiNeptuneClient } from '../services/api-dependencies';
 import { graphCoverage } from '../services/coverage';
+import { ingressStatement } from '../services/ingress';
 import type { AttackScenarioDetail, AttackScenarioRunResponse } from '../types';
 
 const neptuneClient = getApiNeptuneClient();
@@ -105,13 +106,18 @@ export async function runAttackScenario(
     return;
   }
 
+  const [coverage, ingress] = await Promise.all([
+    graphCoverage(neptuneClient),
+    ingressStatement(neptuneClient),
+  ]);
   const body: AttackScenarioRunResponse = {
     scenarioId: scenario.id,
     name: scenario.name,
     matchedSteps: steps.filter((step) => step.matchedPaths > 0).length,
     totalSteps: steps.length,
     steps,
-    coverage: await graphCoverage(neptuneClient),
+    coverage,
+    ingress,
   };
   res.json(body);
 }

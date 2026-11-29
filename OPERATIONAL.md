@@ -334,6 +334,19 @@ run, and the scheduled rule run remains the floor. Both workers render from
   errored. After three receives they land in the
   `<name_prefix>-khalifa-targeted-rerun-dlq.fifo` DLQ. Malformed messages and
   messages naming only unknown or disabled rules are counted and deleted.
+- Coverage statements: every surface that consumes ingress says whether it is
+  on. The worker rewrites a `DetectionIngressHeartbeat` vertex
+  (`arn:aws:khalifa:<region>:<home account>:detection-ingress/heartbeat`) on
+  startup, immediately for its first recorded event, and at most once per 10 s
+  after that; `GET /issues`, `GET /attack-paths/search`, the attack-path
+  simulation, and `GET /ai/shadow` read it into an `ingress` block
+  (`{ enabled, sources, lastEventAt, lagSeconds, note }`) and the UI renders
+  the note on those pages. No heartbeat means ingress is not configured (or
+  never connected) — the note states the scheduled-cadence fallback; a
+  connected ingress without events says exactly that, and an unreadable graph
+  is a stated read failure. Heartbeat writes are best-effort: watch
+  `heartbeat.writes`/`heartbeat.failures` in the totals log; a failure never
+  affects event processing.
 - Bounds and failure behavior (ingress): at most 100 findings per message and
   200 resources per finding; malformed envelopes and findings are counted,
   logged, and deleted (redelivery cannot improve them). Mapping is capped per

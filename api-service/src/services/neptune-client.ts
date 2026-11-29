@@ -262,6 +262,17 @@ export class NeptuneClient {
     return results.filter(isRawMap).map(extractVertex);
   }
 
+  // The detection-ingress worker's heartbeat: one vertex, rewritten on startup
+  // and at least once per event window, so surfaces can state whether ingress
+  // is on and how recent its last event was. Absent means off (or never
+  // connected); the consumers' notes say so explicitly.
+  async getDetectionIngressHeartbeat(): Promise<GraphVertex | null> {
+    const results = await this.executeTraversal((g) =>
+      g.V().hasLabel('DetectionIngressHeartbeat').limit(1).elementMap()
+    );
+    return results.filter(isRawMap).map(extractVertex)[0] ?? null;
+  }
+
   // The collector writes these per account and region: one hub, detector,
   // recorder or analyzer each (a synthetic "missing" one when absent).
   async listDetectionSources(): Promise<GraphVertex[]> {

@@ -270,6 +270,11 @@ export default function IssuesPage() {
     <>
       <PageHeader title="Security issues" actions={<IssueRunTimes />} />
       <PageBody>
+        {issues.status === 'success' && issues.data.ingress !== undefined && (
+          <p data-testid="ingress-note" className="mb-3 text-xs text-gray-500">
+            {issues.data.ingress.note}
+          </p>
+        )}
         {summary.status === 'error' ? (
           <ErrorState error={summary.error} onRetry={summary.reload} className="mb-6" />
         ) : summary.status !== 'success' ? (

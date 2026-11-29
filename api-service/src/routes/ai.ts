@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { DynamoDBIssueRepository } from '@khalifa/risk-engine';
 import { parseBoundedInteger, pathParam } from '../middleware/gremlin-validator';
 import { getApiNeptuneClient } from '../services/api-dependencies';
+import { ingressStatement } from '../services/ingress';
 import { AI_INVENTORY_LABELS, type AiInventoryType } from '../services/neptune-client';
 import type { GraphVertex, Issue } from '../types';
 
@@ -126,9 +127,10 @@ export async function getShadowAiAnomalies(req: Request, res: Response): Promise
       AI_SHADOW_MAX_LIMIT,
       'limit'
     );
-    const [vertices, lastObservedAt] = await Promise.all([
+    const [vertices, lastObservedAt, ingress] = await Promise.all([
       neptuneClient.listShadowAiAnomalies(limit),
       neptuneClient.lastCloudTrailAnomalyObservedAt(),
+      ingressStatement(neptuneClient),
     ]);
 
     const anomalies = vertices.map((vertex) => {
@@ -161,6 +163,7 @@ export async function getShadowAiAnomalies(req: Request, res: Response): Promise
         lastAnomalyObservedAt: lastObservedAt,
         freshness: freshnessFor(ageHours),
       },
+      ingress,
     });
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('limit must be')) {

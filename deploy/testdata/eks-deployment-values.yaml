@@ -208,6 +208,8 @@ networkPolicies:
         - cloudtrail-analyzer
         - policy-evaluator
         - least-privilege-sweep
+        - detection-ingress
+        - targeted-rerun
     - cidr: 10.30.0.0/24
       ports:
         - protocol: TCP
@@ -223,6 +225,8 @@ networkPolicies:
         - dspm-scanner
         - policy-evaluator
         - least-privilege-sweep
+        - detection-ingress
+        - targeted-rerun
 
 # The runtime secret is supplied by External Secrets; the chart no longer
 # accepts collection.externalId / graphWriter.token.

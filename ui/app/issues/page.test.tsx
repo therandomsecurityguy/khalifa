@@ -48,7 +48,17 @@ function issue(id: string, severity: Issue['severity']): Issue {
 }
 
 function list(items: Issue[]) {
-  return { items, totalCount: items.length };
+  return {
+    items,
+    totalCount: items.length,
+    ingress: {
+      enabled: false,
+      sources: [],
+      lastEventAt: null,
+      lagSeconds: null,
+      note: 'Detection ingress is not configured, so findings are evaluated at the scheduled cadence — nothing about the data is missing.',
+    },
+  };
 }
 
 function deferred<T>() {
@@ -210,6 +220,16 @@ describe('IssuesPage', () => {
     );
   });
 
+  it('states detection-ingress coverage from the issues response', async () => {
+    mockedIssues.mockResolvedValue(list([issue('a', 'high')]));
+    render(<IssuesPage />);
+
+    expect(await screen.findByTestId('ingress-note')).toHaveTextContent('scheduled cadence');
+    expect(screen.getByTestId('ingress-note')).toHaveTextContent(
+      'nothing about the data is missing'
+    );
+  });
+
   it('marks findings burning or past their SLA window in the list', async () => {
     mockedIssues.mockResolvedValue({
       items: [
@@ -223,6 +243,7 @@ describe('IssuesPage', () => {
         },
       ],
       totalCount: 2,
+      ingress: list([]).ingress,
     });
 
     render(<IssuesPage />);
@@ -260,8 +281,13 @@ describe('IssuesPage', () => {
         items: [issue('a', 'high'), issue('b', 'high')],
         nextToken: 't1',
         totalCount: 2,
+        ingress: list([]).ingress,
       })
-      .mockResolvedValueOnce({ items: [issue('c', 'high')], totalCount: 1 });
+      .mockResolvedValueOnce({
+        items: [issue('c', 'high')],
+        totalCount: 1,
+        ingress: list([]).ingress,
+      });
     render(<IssuesPage />);
 
     expect(await screen.findByText('Showing 2 of 3 issues')).toBeInTheDocument();

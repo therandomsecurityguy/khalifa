@@ -42,6 +42,13 @@ describe('AttackScenariosPage', () => {
       matchedSteps: 1,
       totalSteps: 2,
       coverage: { level: 'fresh', note: 'Newest complete collection 1.2h ago.' },
+      ingress: {
+        enabled: false,
+        sources: [],
+        lastEventAt: null,
+        lagSeconds: null,
+        note: 'Detection ingress is not configured, so findings are evaluated at the scheduled cadence.',
+      },
       steps: [
         {
           ruleId: 'RULE-002',
@@ -78,5 +85,6 @@ describe('AttackScenariosPage', () => {
     expect(within(card).getByText('no matches')).toBeInTheDocument();
     expect(within(card).getByText(/Graph-only/)).toBeInTheDocument();
     expect(within(card).getByText(/Newest complete collection 1.2h ago/)).toBeInTheDocument();
+    expect(within(card).getByTestId('ingress-note')).toHaveTextContent('scheduled cadence');
   });
 });

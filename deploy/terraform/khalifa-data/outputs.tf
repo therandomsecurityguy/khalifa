@@ -155,6 +155,8 @@ output "helm_values" {
               "cloudtrail-analyzer",
               "policy-evaluator",
               "least-privilege-sweep",
+              "detection-ingress",
+              "targeted-rerun",
             ]
           },
         ],
@@ -183,6 +185,8 @@ output "helm_values" {
               "dspm-scanner",
               "policy-evaluator",
               "least-privilege-sweep",
+              "detection-ingress",
+              "targeted-rerun",
             ]
           },
         ] : []
