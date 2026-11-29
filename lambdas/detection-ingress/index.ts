@@ -1,4 +1,9 @@
-import { DeleteMessageCommand, ReceiveMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
+import {
+  DeleteMessageCommand,
+  ReceiveMessageCommand,
+  SendMessageCommand,
+  SQSClient,
+} from '@aws-sdk/client-sqs';
 import { parseCollectionConfig } from '../shared/account-inventory';
 import { Logger } from '../shared/types';
 import {
@@ -11,6 +16,7 @@ import {
   type FindingMappingInput,
   type MappingQueryClient,
   type MappingResult,
+  type RunnableTarget,
 } from './mapping';
 
 // Detection ingress (Phase 6 slice 6a-1, shadow mode): Security Hub findings
@@ -196,6 +202,54 @@ export interface DetectionIngressResult {
   redelivered: number;
   /** Read-only finding→resource mapping counters (slice 6a-2). */
   mapping: MappingResult;
+  /** Targeted re-run enqueue counters (ingress producer side). */
+  targeted: TargetedCounters;
+}
+
+export interface TargetedCounters {
+  /** RULE-018 hints whose finding is already in the graph. */
+  runnableFindings: number;
+  /** Messages sent to the targeted re-run queue. */
+  enqueued: number;
+  /** Batches with runnable findings skipped because the queue is not configured. */
+  withheld: number;
+  /** Enqueue attempts that failed (SQS error). */
+  sendFailures: number;
+}
+
+export function emptyTargetedCounters(): TargetedCounters {
+  return { runnableFindings: 0, enqueued: 0, withheld: 0, sendFailures: 0 };
+}
+
+export const TARGETED_RERUN_MESSAGE_MAX_FINDINGS = 25;
+export const TARGETED_RERUN_MESSAGE_MAX_RESOURCES = 50;
+// FIFO queues require a message group. One group keeps ordering beside the
+// point but legal; the message caps keep every body far below the SQS limit.
+const TARGETED_RERUN_MESSAGE_GROUP = 'targeted-rerun';
+
+/**
+ * One bounded message per batch naming the RULE-018 re-run targets. Resource
+ * ids ride along for the consumer's future narrowing; today it runs the named
+ * rule over the live graph. No timestamps: FIFO content deduplication should
+ * collapse an unchanged repeat inside its five-minute window.
+ */
+export function buildTargetedRerunMessage(runnable: RunnableTarget[]): string {
+  const findingIds: string[] = [];
+  const resourceIds = new Set<string>();
+  for (const target of runnable) {
+    if (findingIds.length >= TARGETED_RERUN_MESSAGE_MAX_FINDINGS) break;
+    findingIds.push(target.findingId);
+    for (const id of target.resourceIds) {
+      if (resourceIds.size >= TARGETED_RERUN_MESSAGE_MAX_RESOURCES) break;
+      resourceIds.add(id);
+    }
+  }
+  return JSON.stringify({
+    source: 'detection-ingress',
+    ruleIds: ['RULE-018'],
+    findingIds,
+    resourceIds: [...resourceIds],
+  });
 }
 
 export interface DetectionIngressDependencies {
@@ -277,6 +331,12 @@ export async function runDetectionIngress(
   const sqsClient =
     dependencies.sqsClient || new SQSClient({ region: environment.AWS_REGION || 'us-east-1' });
   const signal = dependencies.signal;
+  const targetedQueueUrl = environment.TARGETED_RERUN_QUEUE_URL?.trim() || undefined;
+  if (!targetedQueueUrl) {
+    logger.warn(
+      'TARGETED_RERUN_QUEUE_URL is not configured; RULE-018 re-run hints are counted but not enqueued'
+    );
+  }
 
   const result: DetectionIngressResult = {
     messages: 0,
@@ -288,6 +348,7 @@ export async function runDetectionIngress(
     unverifiedFindings: 0,
     redelivered: 0,
     mapping: emptyMappingResult(),
+    targeted: emptyTargetedCounters(),
   };
   if (scope.parentScoped) {
     logger.warn(
@@ -336,6 +397,7 @@ export async function runDetectionIngress(
       };
       const reasons = new Map<string, number>();
       const targets: FindingMappingInput[] = [];
+      const batchTargeted = emptyTargetedCounters();
 
       for (const message of messages) {
         let classification: EnvelopeClassification;
@@ -389,8 +451,34 @@ export async function runDetectionIngress(
       }
 
       if (mappingClient && targets.length > 0) {
-        batch.mapping = await mapSecurityHubFindings(targets, mappingClient);
-        addMappingResult(result.mapping, batch.mapping);
+        const outcome = await mapSecurityHubFindings(targets, mappingClient);
+        batch.mapping = outcome.counters;
+        addMappingResult(result.mapping, outcome.counters);
+        batchTargeted.runnableFindings = outcome.runnable.length;
+        result.targeted.runnableFindings += outcome.runnable.length;
+
+        if (outcome.runnable.length > 0) {
+          if (!targetedQueueUrl) {
+            batchTargeted.withheld += 1;
+            result.targeted.withheld += 1;
+          } else {
+            try {
+              await sqsClient.send(
+                new SendMessageCommand({
+                  QueueUrl: targetedQueueUrl,
+                  MessageGroupId: TARGETED_RERUN_MESSAGE_GROUP,
+                  MessageBody: buildTargetedRerunMessage(outcome.runnable),
+                })
+              );
+              batchTargeted.enqueued += 1;
+              result.targeted.enqueued += 1;
+            } catch (error) {
+              batchTargeted.sendFailures += 1;
+              result.targeted.sendFailures += 1;
+              logger.error(`Targeted re-run enqueue failed: ${error}`);
+            }
+          }
+        }
       }
 
       logger.info('Detection ingress shadow batch', {
@@ -404,6 +492,7 @@ export async function runDetectionIngress(
         unverifiedFindings: batch.unverified,
         redelivered: batch.redelivered,
         ...(batch.mapping ? { mapping: batch.mapping } : {}),
+        ...(batchTargeted.runnableFindings > 0 ? { targeted: batchTargeted } : {}),
         ...(reasons.size > 0 ? { reasons: Object.fromEntries(reasons) } : {}),
       });
     }

@@ -8,6 +8,7 @@ export {
 } from './neptune-client';
 export type { NeptuneEndpoint, NeptuneQueryOptions } from './neptune-client';
 export { riskRules, getEnabledRules, getRuleById } from './rules';
+export { RiskRuleRunner } from './runner';
 export { effectivePermissionId } from './graph-ids';
 export { deriveMappedReport } from './compliance-engine';
 export {

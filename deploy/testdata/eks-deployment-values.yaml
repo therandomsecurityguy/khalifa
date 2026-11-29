@@ -75,6 +75,7 @@ collection:
   incrementalQueueUrl: https://sqs.us-west-2.amazonaws.com/111122223333/validation-khalifa-incremental.fifo
   recomputeQueueUrl: https://sqs.us-west-2.amazonaws.com/111122223333/validation-khalifa-recompute.fifo
   detectionIngressQueueUrl: https://sqs.us-west-2.amazonaws.com/111122223333/validation-khalifa-detection-ingress.fifo
+  targetedRerunQueueUrl: https://sqs.us-west-2.amazonaws.com/111122223333/validation-khalifa-targeted-rerun.fifo
 
 api:
   image: 111122223333.dkr.ecr.us-west-2.amazonaws.com/khalifa-api@sha256:1111111111111111111111111111111111111111111111111111111111111111
@@ -147,6 +148,9 @@ recomputeWorker:
   image: 111122223333.dkr.ecr.us-west-2.amazonaws.com/khalifa-runtime@sha256:4444444444444444444444444444444444444444444444444444444444444444
 
 detectionIngress:
+  image: 111122223333.dkr.ecr.us-west-2.amazonaws.com/khalifa-runtime@sha256:4444444444444444444444444444444444444444444444444444444444444444
+
+targetedRerun:
   image: 111122223333.dkr.ecr.us-west-2.amazonaws.com/khalifa-runtime@sha256:4444444444444444444444444444444444444444444444444444444444444444
 
 dspmScanner:

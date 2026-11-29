@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Phase 6 targeted re-runs (ingress slice 6a-2, consumer)
+
+### Added
+
+- **Targeted re-runs**: the `detection-ingress` worker now enqueues a bounded message (≤25 finding ids, ≤50 resource ids, one per batch, no timestamps so FIFO content deduplication collapses repeats) when a RULE-018 hint is **already collected into the graph**; `runnableFindings`, `enqueued`, `withheld` (queue unset) and `sendFailures` are counted and logged. A new `targeted-rerun` runtime command drains the `<name_prefix>-khalifa-targeted-rerun.fifo` queue (new Terraform queue + DLQ, KMS, redrive, no queue policy — same-account workload roles only, mirroring the recompute queue) and runs exactly the named rules via a new `RiskRuleRunner.runRules(ruleIds)` — same run context as `runAllRules` (detector labels and coverage level resolved once) but without the posture-trend snapshot, which describes the whole backlog. Runs are idempotent issue upserts, bounded by `TARGETED_RERUN_MIN_INTERVAL_SECONDS` (default 300): messages inside the interval, and messages whose run failed or errored, are **left for redelivery** (not dropped); malformed messages and messages naming only unknown/disabled rules are counted and deleted; three receives land in the DLQ. Chart: `collection.targetedRerunQueueUrl` gates the Deployment (rule-runner IRSA role, which gains receive/delete on the queue; the evaluator role gains send). The graph itself still updates only on the collector's schedule, so a targeted collection trigger is deliberately not built yet — `findingsInGraph`/`runnableFindings` counters measure whether one is needed. Docs: OPERATIONAL runbook extended, README env rows, data-module README.
+
 ## [Unreleased] - Phase 6 detection ingress mapping (slice 6a-2)
 
 ### Added

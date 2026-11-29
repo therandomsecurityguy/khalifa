@@ -107,7 +107,7 @@ describe('mapSecurityHubFindings', () => {
       return [resourceA, resourceC];
     });
 
-    const result = await mapSecurityHubFindings(
+    const outcome = await mapSecurityHubFindings(
       [
         target({ resourceIds: [resourceA, resourceB] }),
         target({ findingId: 'f-2', resourceIds: [resourceC] }),
@@ -115,7 +115,7 @@ describe('mapSecurityHubFindings', () => {
       client
     );
 
-    expect(result).toEqual({
+    expect(outcome.counters).toEqual({
       findingsMapped: 2,
       findingsInGraph: 1,
       mappedResources: 2,
@@ -125,6 +125,8 @@ describe('mapSecurityHubFindings', () => {
       skippedFindings: 0,
       failures: 0,
     });
+    // Both findings hint, but only the one already collected is runnable.
+    expect(outcome.runnable).toEqual([{ findingId: 'f-1', resourceIds: [resourceA] }]);
     // Existence, exposure, and finding-vertex lookups, in that order.
     expect(queries).toHaveLength(3);
     expect(queries[1]).toContain('is_internet_exposed');
@@ -137,7 +139,7 @@ describe('mapSecurityHubFindings', () => {
       return [resource];
     });
 
-    const result = await mapSecurityHubFindings(
+    const outcome = await mapSecurityHubFindings(
       [
         target({ findingId: 'low', severity: 'LOW' }),
         target({ findingId: 'archived', recordState: 'ARCHIVED' }),
@@ -148,8 +150,9 @@ describe('mapSecurityHubFindings', () => {
       client
     );
 
-    expect(result.rule018Hints).toBe(1);
-    expect(result.findingsMapped).toBe(5);
+    expect(outcome.counters.rule018Hints).toBe(1);
+    expect(outcome.counters.findingsMapped).toBe(5);
+    expect(outcome.runnable).toEqual([]);
   });
 
   it('does not hint without an exposed primary resource', async () => {
@@ -159,10 +162,10 @@ describe('mapSecurityHubFindings', () => {
       return [resource];
     });
 
-    const result = await mapSecurityHubFindings([target()], client);
-    expect(result.mappedResources).toBe(1);
-    expect(result.exposedMappedResources).toBe(0);
-    expect(result.rule018Hints).toBe(0);
+    const outcome = await mapSecurityHubFindings([target()], client);
+    expect(outcome.counters.mappedResources).toBe(1);
+    expect(outcome.counters.exposedMappedResources).toBe(0);
+    expect(outcome.counters.rule018Hints).toBe(0);
   });
 
   it('caps the findings and resource ids it maps per batch', async () => {
@@ -171,10 +174,10 @@ describe('mapSecurityHubFindings', () => {
     );
     const { client } = fakeClient(() => []);
 
-    const result = await mapSecurityHubFindings(many, client);
-    expect(result.findingsMapped).toBe(MAPPING_MAX_FINDINGS_PER_BATCH);
-    expect(result.skippedFindings).toBe(1);
-    expect(result.unmappedResources).toBe(MAPPING_MAX_FINDINGS_PER_BATCH);
+    const outcome = await mapSecurityHubFindings(many, client);
+    expect(outcome.counters.findingsMapped).toBe(MAPPING_MAX_FINDINGS_PER_BATCH);
+    expect(outcome.counters.skippedFindings).toBe(1);
+    expect(outcome.counters.unmappedResources).toBe(MAPPING_MAX_FINDINGS_PER_BATCH);
 
     const resourceHeavy = Array.from({ length: 3 }, (_value, findingIndex) =>
       target({
@@ -184,21 +187,21 @@ describe('mapSecurityHubFindings', () => {
       })
     );
     const heavy = await mapSecurityHubFindings(resourceHeavy, client);
-    expect(heavy.findingsMapped).toBe(2);
-    expect(heavy.skippedFindings).toBe(1);
-    expect(heavy.unmappedResources).toBe(400);
+    expect(heavy.counters.findingsMapped).toBe(2);
+    expect(heavy.counters.skippedFindings).toBe(1);
+    expect(heavy.counters.unmappedResources).toBe(400);
     expect(MAPPING_MAX_RESOURCE_IDS_PER_BATCH).toBe(500);
   });
 
   it('skips findings with unescapable resource ids', async () => {
     const { client, queries } = fakeClient(() => []);
-    const result = await mapSecurityHubFindings(
+    const outcome = await mapSecurityHubFindings(
       [target({ findingId: 'bad', resourceIds: ['bad\u0001id'] }), target({ findingId: 'good' })],
       client
     );
 
-    expect(result.skippedFindings).toBe(1);
-    expect(result.findingsMapped).toBe(1);
+    expect(outcome.counters.skippedFindings).toBe(1);
+    expect(outcome.counters.findingsMapped).toBe(1);
     expect(queries.join(' ')).not.toContain('bad');
   });
 
@@ -228,12 +231,18 @@ describe('mapSecurityHubFindings', () => {
 
   it('returns zeroed counters and a failure for an empty batch or a failed read', async () => {
     const { client } = fakeClient(() => []);
-    expect(await mapSecurityHubFindings([], client)).toEqual(emptyMappingResult());
+    expect(await mapSecurityHubFindings([], client)).toEqual({
+      counters: emptyMappingResult(),
+      runnable: [],
+    });
 
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     const failing = fakeClient(() => undefined);
-    const result = await mapSecurityHubFindings([target()], failing.client);
+    const outcome = await mapSecurityHubFindings([target()], failing.client);
     warn.mockRestore();
-    expect(result).toEqual({ ...emptyMappingResult(), failures: 1 });
+    expect(outcome).toEqual({
+      counters: { ...emptyMappingResult(), failures: 1 },
+      runnable: [],
+    });
   });
 });

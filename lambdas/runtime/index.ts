@@ -31,6 +31,7 @@ import { validateObservationDays } from '../flow-log-analyzer/src/queries';
 import { importThreatIntel, parseS3Uri, validateTtlDays } from '../threat-intel-import';
 import { recomputeMinIntervalSeconds, runRecomputeWorker } from '../recompute-worker';
 import { runDetectionIngress } from '../detection-ingress';
+import { runTargetedRerun, targetedRerunMinIntervalSeconds } from '../targeted-rerun';
 
 export { createHttpGraphWriter } from '../shared/graph-writer-client';
 
@@ -45,6 +46,7 @@ export type RuntimeCommand =
   | 'threat-intel-import'
   | 'recompute-worker'
   | 'detection-ingress'
+  | 'targeted-rerun'
   | 'dspm-scanner'
   | 'policy-evaluator'
   | 'least-privilege-sweep';
@@ -61,6 +63,7 @@ interface RuntimeDependencies {
   importThreatIntel?: typeof importThreatIntel;
   runRecomputeWorker?: typeof runRecomputeWorker;
   runDetectionIngress?: typeof runDetectionIngress;
+  runTargetedRerun?: typeof runTargetedRerun;
   runDspm?: typeof runDspmScan;
   runPolicyEvaluation?: typeof runPolicyEvaluation;
   runLeastPrivilegeSweep?: typeof runLeastPrivilegeSweep;
@@ -81,6 +84,7 @@ const commands = new Set<RuntimeCommand>([
   'threat-intel-import',
   'recompute-worker',
   'detection-ingress',
+  'targeted-rerun',
   'dspm-scanner',
   'policy-evaluator',
   'least-privilege-sweep',
@@ -99,6 +103,7 @@ Commands:
   threat-intel-import      Import customer threat-intel lists into ThreatIndicators
   recompute-worker         Drain the recompute queue and re-run policy evaluation
   detection-ingress        Drain the detection-ingress queue (Security Hub findings shadow mode)
+  targeted-rerun           Drain the targeted re-run queue and run the named risk rules
   dspm-scanner             Scan S3 objects and Lambda env vars for secrets
   policy-evaluator         Resolve effective permissions and escalation paths once
   least-privilege-sweep     Rightsize over-permissioned principals once`;
@@ -240,6 +245,13 @@ export function validateRuntime(command: RuntimeCommand, environment: NodeJS.Pro
     // Shadow mode classifies against the collection scope, so a missing or
     // malformed scope must fail the worker before it consumes anything.
     parseCollectionConfig(environment);
+    return;
+  }
+  if (command === 'targeted-rerun') {
+    required(environment, 'AWS_REGION');
+    required(environment, 'TARGETED_RERUN_QUEUE_URL');
+    required(environment, 'NEPTUNE_ENDPOINT');
+    targetedRerunMinIntervalSeconds(environment);
     return;
   }
   if (command === 'threat-intel-import') {
@@ -718,6 +730,11 @@ export async function runCommand(
       signal,
     });
     logger.info('Detection ingress worker stopped', summary);
+  } else if (command === 'targeted-rerun') {
+    const summary = await (dependencies.runTargetedRerun || runTargetedRerun)(environment, {
+      signal,
+    });
+    logger.info('Targeted re-run worker stopped', summary);
   } else if (command === 'dspm-scanner') {
     const summary = await (dependencies.runDspm || runDspmScan)({}, {}, environment);
     logger.info('DSPM scan complete', summary);

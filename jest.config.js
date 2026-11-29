@@ -133,6 +133,14 @@ module.exports = {
       modulePathIgnorePatterns: ['<rootDir>/dist/', '<rootDir>/node_modules/'],
     },
     {
+      displayName: 'targeted-rerun',
+      rootDir: '<rootDir>/lambdas/targeted-rerun',
+      preset: 'ts-jest',
+      testEnvironment: 'node',
+      testMatch: ['<rootDir>/**/*.test.ts'],
+      modulePathIgnorePatterns: ['<rootDir>/dist/', '<rootDir>/node_modules/'],
+    },
+    {
       displayName: 'runtime',
       rootDir: '<rootDir>/lambdas/runtime',
       preset: 'ts-jest',

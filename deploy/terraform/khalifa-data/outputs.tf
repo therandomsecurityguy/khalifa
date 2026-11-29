@@ -131,6 +131,7 @@ output "helm_values" {
       incrementalQueueUrl      = aws_sqs_queue.incremental.url
       recomputeQueueUrl        = aws_sqs_queue.recompute.url
       detectionIngressQueueUrl = aws_sqs_queue.detection_ingress.url
+      targetedRerunQueueUrl    = aws_sqs_queue.targeted_rerun.url
     }
     networkPolicies = {
       enabled = true

@@ -145,6 +145,9 @@ collection:
   # Detection-ingress queue for operator-wired Security Hub finding events
   # (shadow mode: envelopes are validated and counted, nothing runs).
   detectionIngressQueueUrl: ''
+  # Targeted re-run queue for finding hints whose rule run is brought forward;
+  # empty leaves hints counted but not enqueued.
+  targetedRerunQueueUrl: ''
   # GuardDuty findings are read from the delegated administrator's detectors
   # after each organization sweep. Empty leaves it off; its member role needs
   # guardduty:ListFindings and GetFindings first.
@@ -362,6 +365,22 @@ recomputeWorker:
 
 detectionIngress:
   image: ''
+  replicas: 1
+  podAnnotations: {}
+  podLabels: {}
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+
+targetedRerun:
+  image: ''
+  # Minimum seconds between targeted rule re-runs; messages that arrive sooner
+  # stay on the queue for redelivery (the scheduled run remains the floor).
+  minIntervalSeconds: 300
   replicas: 1
   podAnnotations: {}
   podLabels: {}

@@ -1,10 +1,14 @@
 import {
+  TARGETED_RERUN_MESSAGE_MAX_FINDINGS,
+  TARGETED_RERUN_MESSAGE_MAX_RESOURCES,
+  buildTargetedRerunMessage,
   classifySecurityHubEnvelope,
   detectionIngressScope,
+  emptyTargetedCounters,
   runDetectionIngress,
   type IngressScope,
 } from './index';
-import { emptyMappingResult } from './mapping';
+import { emptyMappingResult, type RunnableTarget } from './mapping';
 
 const scope: IngressScope = {
   accountIds: new Set(['111122223333']),
@@ -232,6 +236,7 @@ describe('runDetectionIngress', () => {
       unverifiedFindings: 0,
       redelivered: 0,
       mapping: emptyMappingResult(),
+      targeted: emptyTargetedCounters(),
     });
     const deletes = sqs.sent.filter((entry) => entry.command === 'DeleteMessageCommand');
     expect(deletes).toHaveLength(2);
@@ -279,6 +284,7 @@ describe('runDetectionIngress', () => {
       unverifiedFindings: 0,
       redelivered: 1,
       mapping: emptyMappingResult(),
+      targeted: emptyTargetedCounters(),
     });
     expect(sqs.sent.filter((entry) => entry.command === 'DeleteMessageCommand')).toHaveLength(0);
   });
@@ -326,9 +332,127 @@ describe('runDetectionIngress', () => {
       skippedFindings: 0,
       failures: 0,
     });
+    // No TARGETED_RERUN_QUEUE_URL in this environment: the runnable hint is
+    // counted and withheld, not enqueued.
+    expect(result.targeted).toEqual({
+      runnableFindings: 1,
+      enqueued: 0,
+      withheld: 1,
+      sendFailures: 0,
+    });
     // Existence, exposure, and finding-vertex lookups, in that order.
     expect(queries).toHaveLength(3);
     expect(queries[1]).toContain('is_internet_exposed');
     expect(sqs.sent.filter((entry) => entry.command === 'DeleteMessageCommand')).toHaveLength(1);
+  });
+
+  it('enqueues one bounded target message per batch when the queue is configured', async () => {
+    const controller = new AbortController();
+    const resourceArn = 'arn:aws:iam::111122223333:user/root';
+    const findingArn = 'arn:aws:securityhub:us-west-2:111122223333:finding/finding-1';
+    const event = envelope([
+      finding({ Id: 'finding-1', Severity: { Label: 'CRITICAL' }, RecordState: 'ACTIVE' }),
+    ]);
+    const sqs = sqsWithBatches([{ Messages: [message('1', event)] }], controller);
+    const mappingClient = {
+      executeQuery: jest.fn(async (query: string) =>
+        query.includes(':finding/') ? [findingArn] : [resourceArn]
+      ),
+    };
+    const targetEnvironment = {
+      ...environment,
+      TARGETED_RERUN_QUEUE_URL:
+        'https://sqs.us-west-2.amazonaws.com/111122223333/khalifa-targeted-rerun.fifo',
+    };
+
+    const result = await runDetectionIngress(targetEnvironment, {
+      sqsClient: sqs as never,
+      mappingClient,
+      signal: controller.signal,
+    });
+
+    expect(result.targeted).toEqual({
+      runnableFindings: 1,
+      enqueued: 1,
+      withheld: 0,
+      sendFailures: 0,
+    });
+    const send = sqs.sent.find((entry) => entry.command === 'SendMessageCommand');
+    expect(send?.input.QueueUrl).toBe(targetEnvironment.TARGETED_RERUN_QUEUE_URL);
+    expect(send?.input.MessageGroupId).toBe('targeted-rerun');
+    expect(JSON.parse(String(send?.input.MessageBody))).toEqual({
+      source: 'detection-ingress',
+      ruleIds: ['RULE-018'],
+      findingIds: ['finding-1'],
+      resourceIds: [resourceArn],
+    });
+  });
+
+  it('counts a failed enqueue and keeps processing', async () => {
+    const controller = new AbortController();
+    const resourceArn = 'arn:aws:iam::111122223333:user/root';
+    const findingArn = 'arn:aws:securityhub:us-west-2:111122223333:finding/finding-1';
+    const event = envelope([
+      finding({ Id: 'finding-1', Severity: { Label: 'CRITICAL' }, RecordState: 'ACTIVE' }),
+    ]);
+    const sqs = sqsWithBatches([{ Messages: [message('1', event)] }], controller);
+    const originalSend = sqs.send.getMockImplementation()!;
+    sqs.send.mockImplementation((async (
+      command: { constructor: { name: string } },
+      options?: unknown
+    ) => {
+      if (command.constructor.name === 'SendMessageCommand') throw new Error('throttled');
+      return (originalSend as (command: unknown, options?: unknown) => Promise<unknown>)(
+        command,
+        options
+      );
+    }) as never);
+    const mappingClient = {
+      executeQuery: jest.fn(async (query: string) =>
+        query.includes(':finding/') ? [findingArn] : [resourceArn]
+      ),
+    };
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    const result = await runDetectionIngress(
+      {
+        ...environment,
+        TARGETED_RERUN_QUEUE_URL:
+          'https://sqs.us-west-2.amazonaws.com/111122223333/khalifa-targeted-rerun.fifo',
+      },
+      { sqsClient: sqs as never, mappingClient, signal: controller.signal }
+    );
+
+    error.mockRestore();
+    expect(result.targeted).toEqual({
+      runnableFindings: 1,
+      enqueued: 0,
+      withheld: 0,
+      sendFailures: 1,
+    });
+    expect(sqs.sent.filter((entry) => entry.command === 'DeleteMessageCommand')).toHaveLength(1);
+  });
+});
+
+describe('buildTargetedRerunMessage', () => {
+  it('caps findings and resources per message', () => {
+    const runnable: RunnableTarget[] = Array.from({ length: 30 }, (_value, index) => ({
+      findingId: `f-${index}`,
+      resourceIds: [`resource-${index}`],
+    }));
+    const body = JSON.parse(buildTargetedRerunMessage(runnable));
+    expect(body.ruleIds).toEqual(['RULE-018']);
+    expect(body.findingIds).toHaveLength(TARGETED_RERUN_MESSAGE_MAX_FINDINGS);
+    expect(body.resourceIds).toHaveLength(TARGETED_RERUN_MESSAGE_MAX_FINDINGS);
+
+    const wide = JSON.parse(
+      buildTargetedRerunMessage([
+        {
+          findingId: 'f',
+          resourceIds: Array.from({ length: 60 }, (_value, index) => `resource-${index}`),
+        },
+      ])
+    );
+    expect(wide.resourceIds).toHaveLength(TARGETED_RERUN_MESSAGE_MAX_RESOURCES);
   });
 });

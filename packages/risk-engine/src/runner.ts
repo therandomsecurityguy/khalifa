@@ -1,4 +1,4 @@
-import { getEnabledRules } from './rules';
+import { getEnabledRules, getRuleById } from './rules';
 import { computeRiskScore, getRemediationHint, riskInputFromPath } from './scoring';
 import { DynamoDBIssueRepository, SYSTEM_ACTOR, type IssueKey } from './issue-repository';
 import {
@@ -202,21 +202,52 @@ export class RiskRuleRunner {
 
   async runAllRules(): Promise<RuleExecutionResult[]> {
     const rules = getEnabledRules();
-    const results: RuleExecutionResult[] = [];
+    const results = await this.withRunContext(async () => {
+      const collected: RuleExecutionResult[] = [];
+      for (const rule of rules) {
+        collected.push(await this.runRule(rule));
+      }
+      return collected;
+    });
+    await this.snapshotTrends(results);
+    return results;
+  }
+
+  /**
+   * Runs only the named rules with the same run context as runAllRules —
+   * detector labels and coverage level resolved once — but without the
+   * posture-trend snapshot, which describes the whole backlog rather than a
+   * subset. Unknown ids throw (a caller bug); disabled rules are skipped, as
+   * their configuration wins. Used by the targeted re-run consumer.
+   */
+  async runRules(ruleIds: string[]): Promise<RuleExecutionResult[]> {
+    const rules: RiskRule[] = [];
+    for (const id of [...new Set(ruleIds)]) {
+      const rule = getRuleById(id);
+      if (!rule) throw new Error(`Unknown risk rule: ${id}`);
+      if (!rule.enabled) continue;
+      rules.push(rule);
+    }
+    if (rules.length === 0) return [];
+    return this.withRunContext(async () => {
+      const results: RuleExecutionResult[] = [];
+      for (const rule of rules) {
+        results.push(await this.runRule(rule));
+      }
+      return results;
+    });
+  }
+
+  private async withRunContext<T>(operation: () => Promise<T>): Promise<T> {
     // Resolved once per run so every issue labelled below read the same set.
     this.independentFindingLabels = await this.loadIndependentFindingLabels();
     this.coverageLevel = await this.loadCoverageLevel();
-
-    for (const rule of rules) {
-      const result = await this.runRule(rule);
-      results.push(result);
+    try {
+      return await operation();
+    } finally {
+      this.independentFindingLabels = undefined;
+      this.coverageLevel = undefined;
     }
-
-    this.independentFindingLabels = undefined;
-    this.coverageLevel = undefined;
-    await this.snapshotTrends(results);
-
-    return results;
   }
 
   // The resources an independent detector flagged (Security Hub / GuardDuty
