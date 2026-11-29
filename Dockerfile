@@ -15,6 +15,7 @@ COPY packages/mcp-server/package.json ./packages/mcp-server/
 COPY ui/package.json ./ui/
 COPY lambdas/cloudtrail-analyzer/package.json ./lambdas/cloudtrail-analyzer/
 COPY lambdas/collector/package.json ./lambdas/collector/
+COPY lambdas/detection-ingress/package.json ./lambdas/detection-ingress/
 COPY lambdas/dspm-scanner/package.json ./lambdas/dspm-scanner/
 COPY lambdas/graph-writer/package.json ./lambdas/graph-writer/
 COPY lambdas/incremental-collector/package.json ./lambdas/incremental-collector/

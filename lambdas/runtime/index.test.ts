@@ -34,6 +34,14 @@ const recomputeEnvironment = {
   RECOMPUTE_QUEUE_URL: 'https://sqs.us-west-2.amazonaws.com/111122223333/khalifa-recompute.fifo',
 };
 
+const detectionIngressEnvironment = {
+  AWS_REGION: 'us-west-2',
+  COLLECTION_ACCOUNT_IDS: '111122223333',
+  COLLECTION_REGIONS: 'us-west-2',
+  DETECTION_INGRESS_QUEUE_URL:
+    'https://sqs.us-west-2.amazonaws.com/111122223333/khalifa-detection-ingress.fifo',
+};
+
 const threatIntelEnvironment = {
   AWS_REGION: 'us-west-2',
   THREAT_INDICATORS_TABLE: 'khalifa-threat-indicators',
@@ -102,6 +110,19 @@ describe('Kubernetes runtime', () => {
         RECOMPUTE_MIN_INTERVAL_SECONDS: 'nope',
       })
     ).toThrow('RECOMPUTE_MIN_INTERVAL_SECONDS must be an integer between 0 and 86400');
+    expect(() => validateRuntime('detection-ingress', detectionIngressEnvironment)).not.toThrow();
+    expect(() =>
+      validateRuntime('detection-ingress', {
+        ...detectionIngressEnvironment,
+        DETECTION_INGRESS_QUEUE_URL: '',
+      })
+    ).toThrow('DETECTION_INGRESS_QUEUE_URL is required');
+    expect(() =>
+      validateRuntime('detection-ingress', {
+        AWS_REGION: 'us-west-2',
+        DETECTION_INGRESS_QUEUE_URL: detectionIngressEnvironment.DETECTION_INGRESS_QUEUE_URL,
+      })
+    ).toThrow('COLLECTION_ACCOUNT_IDS or COLLECTION_PARENT_IDS is required');
     expect(() =>
       validateRuntime('threat-intel-import', {
         AWS_REGION: 'us-west-2',
@@ -236,6 +257,25 @@ describe('Kubernetes runtime', () => {
     await expect(
       runCommand('recompute-worker', recomputeEnvironment, new AbortController().signal, {
         runRecomputeWorker: failing,
+      })
+    ).rejects.toThrow('boom');
+  });
+
+  it('starts the detection-ingress worker with the signal and reports its summary', async () => {
+    const worker = jest.fn().mockResolvedValue({ messages: 1, acceptedEnvelopes: 1 });
+    await expect(
+      runCommand('detection-ingress', detectionIngressEnvironment, new AbortController().signal, {
+        runDetectionIngress: worker,
+      })
+    ).resolves.toBeUndefined();
+    expect(worker).toHaveBeenCalledWith(detectionIngressEnvironment, {
+      signal: expect.any(AbortSignal),
+    });
+
+    const failing = jest.fn().mockRejectedValue(new Error('boom'));
+    await expect(
+      runCommand('detection-ingress', detectionIngressEnvironment, new AbortController().signal, {
+        runDetectionIngress: failing,
       })
     ).rejects.toThrow('boom');
   });

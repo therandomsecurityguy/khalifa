@@ -131,12 +131,13 @@ module "khalifa_data" {
   collection_regions     = var.collection_regions
   ui_base_url            = var.ui_base_url
 
-  cloudtrail_logs_bucket      = var.cloudtrail_logs_bucket
-  cloudtrail_logs_prefix      = var.cloudtrail_logs_prefix
-  cloudtrail_organization_id  = var.cloudtrail_organization_id
-  cloudtrail_logs_kms_key_arn = var.cloudtrail_logs_kms_key_arn
-  analysis_days               = var.analysis_days
-  securityhub_reader_role_arn = var.securityhub_reader_role_arn
+  cloudtrail_logs_bucket            = var.cloudtrail_logs_bucket
+  cloudtrail_logs_prefix            = var.cloudtrail_logs_prefix
+  cloudtrail_organization_id        = var.cloudtrail_organization_id
+  cloudtrail_logs_kms_key_arn       = var.cloudtrail_logs_kms_key_arn
+  analysis_days                     = var.analysis_days
+  securityhub_reader_role_arn       = var.securityhub_reader_role_arn
+  detection_ingress_event_rule_arns = var.detection_ingress_event_rule_arns
 
   dspm_bucket_allowlist     = var.dspm_bucket_allowlist
   macie_enabled             = var.macie_enabled

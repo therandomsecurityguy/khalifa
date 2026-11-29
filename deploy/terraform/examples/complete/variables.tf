@@ -183,6 +183,12 @@ variable "securityhub_reader_role_arn" {
   default     = ""
 }
 
+variable "detection_ingress_event_rule_arns" {
+  description = "EventBridge rule ARNs allowed to send Security Hub finding events into the detection-ingress queue. Empty keeps the queue fail-closed until the wiring is confirmed."
+  type        = list(string)
+  default     = []
+}
+
 variable "dspm_bucket_allowlist" {
   description = "Buckets the DSPM scanner may read object content from. Empty keeps the historical all-buckets grant."
   type        = list(string)

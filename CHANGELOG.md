@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Phase 6 detection ingress (shadow mode)
+
+### Added
+
+- **Detection ingress shadow mode (slice 6a-1, `docs/phase6-defend-loop.md` §3.5)**: a FIFO queue + DLQ and a new `detection-ingress` runtime command that drains it, validating Security Hub finding envelopes (`source: aws.securityhub`, `detail-type: Security Hub Findings - Imported`) and **counting only** — accepted/rejected envelopes, findings, unmapped findings, parent-scope (unverified) findings, and rejection reasons. Nothing is written to the graph, no rule runs, and nothing is forwarded; the slice exists to prove the wiring before any behavior is attached. Bounds: at most 100 findings per message and 200 resources per finding; malformed envelopes and findings are counted, logged, and deleted (redelivery cannot improve them), while an unexpected processing error leaves the message for SQS redelivery and the DLQ after three receives. The queue policy is fail-closed: only the exact EventBridge rule ARNs listed in the new `detection_ingress_event_rule_arns` module variable may send, and an empty list leaves no way in. Chart wiring: `collection.detectionIngressQueueUrl` gates the `detection-ingress` Deployment, which reuses the policy-evaluator IRSA role (that role gains receive/delete on the queue); the OPERATIONAL runbook covers the operator's EventBridge wiring. Evaluation cadence is unchanged until the later slices: the scheduled pipeline remains the only path, and no surface claims near-real-time coverage yet.
+
 ## [Unreleased] - Phase 6 design and safety review
 
 ### Added

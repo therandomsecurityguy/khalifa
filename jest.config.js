@@ -125,6 +125,14 @@ module.exports = {
       modulePathIgnorePatterns: ['<rootDir>/dist/', '<rootDir>/node_modules/'],
     },
     {
+      displayName: 'detection-ingress',
+      rootDir: '<rootDir>/lambdas/detection-ingress',
+      preset: 'ts-jest',
+      testEnvironment: 'node',
+      testMatch: ['<rootDir>/**/*.test.ts'],
+      modulePathIgnorePatterns: ['<rootDir>/dist/', '<rootDir>/node_modules/'],
+    },
+    {
       displayName: 'runtime',
       rootDir: '<rootDir>/lambdas/runtime',
       preset: 'ts-jest',

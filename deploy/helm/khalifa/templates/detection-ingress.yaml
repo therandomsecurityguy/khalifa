@@ -1,0 +1,63 @@
+{{- if .Values.collection.detectionIngressQueueUrl }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "khalifa.fullname" . }}-detection-ingress
+  labels:
+    {{- include "khalifa.labels" . | nindent 4 }}
+    app.kubernetes.io/component: detection-ingress
+spec:
+  replicas: {{ .Values.detectionIngress.replicas }}
+  selector:
+    matchLabels:
+      {{- include "khalifa.selectorLabels" (dict "root" . "component" "detection-ingress") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "khalifa.selectorLabels" (dict "root" . "component" "detection-ingress") | nindent 8 }}
+        {{- with .Values.detectionIngress.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.detectionIngress.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      # Reuses the policy-evaluator IRSA role (the recompute-worker precedent):
+      # shadow mode validates and counts, touching no graph and no table, and
+      # the role gains receive/delete rights on the ingress queue. The mapping
+      # slice (6a-2) can widen this to the graph reader or a dedicated role by
+      # its own reviewed design note.
+      serviceAccountName: {{ include "khalifa.serviceAccountName" (dict "root" . "key" "policyEvaluator" "suffix" "policy-evaluator") }}
+      automountServiceAccountToken: {{ .Values.serviceAccounts.policyEvaluator.automountServiceAccountToken }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "khalifa.podSecurityContext" . | nindent 8 }}
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        {{- include "khalifa.topologySpreadConstraints" (dict "root" . "component" "detection-ingress") | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: detection-ingress
+          image: {{ required "detectionIngress.image must be an immutable repository@sha256 digest" .Values.detectionIngress.image | quote }}
+          imagePullPolicy: IfNotPresent
+          args: ["detection-ingress"]
+          securityContext:
+            {{- include "khalifa.containerSecurityContext" . | nindent 12 }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "khalifa.fullname" . }}-config
+            - configMapRef:
+                name: {{ include "khalifa.fullname" . }}-collection
+          resources:
+            {{- toYaml .Values.detectionIngress.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

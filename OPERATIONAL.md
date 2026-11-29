@@ -295,6 +295,37 @@ The recompute worker is rendered only when `collection.recomputeQueueUrl` is set
   receives land them in the recompute DLQ. The scheduled evaluator CronJob
   remains the backstop if the worker is down.
 
+### Runbook: Detection ingress (shadow mode)
+
+Phase 6's first slice (`docs/phase6-defend-loop.md` §3.5): a FIFO queue plus a
+worker that validates Security Hub finding envelopes and **counts only**.
+Nothing is written to the graph, no rule runs, and no event is forwarded —
+the slice exists to prove the wiring and produce honest traffic counts before
+any behavior is attached. The worker is rendered when
+`collection.detectionIngressQueueUrl` is set (Terraform wires it).
+
+- Wiring (operator, explicit): in the Security Hub admin (audit) account,
+  create an EventBridge rule matching `source: aws.securityhub` and
+  `detail-type: Security Hub Findings - Imported`, targeting the
+  `<name_prefix>-khalifa-detection-ingress.fifo` queue. Then set
+  `detection_ingress_event_rule_arns` to the created rule ARNs and apply.
+  The queue policy is fail-closed: until the exact rule ARNs are listed, no
+  source can send (only services may send at all).
+- Worker: watch `Detection ingress shadow batch` and
+  `Detection ingress shadow totals` in the detection-ingress pod. They carry
+  accepted/rejected envelopes, findings, unmapped findings, parent-scope
+  (unverified) findings, and rejection reasons.
+- Bounds and failure behavior: at most 100 findings per message and 200
+  resources per finding; malformed envelopes and findings are counted, logged,
+  and deleted (redelivery cannot improve them). An unexpected processing error
+  leaves the message for SQS redelivery; three receives land it in the
+  `<name_prefix>-khalifa-detection-ingress-dlq.fifo` DLQ.
+- Honesty: while this is the only ingress slice, evaluation cadence is exactly
+  the scheduled pipeline — enabling ingress changes nothing yet. Coverage
+  statements arrive with 6a-3; until then no surface claims near-real-time
+  coverage. Findings for accounts reachable only through `collection_parent_ids`
+  are counted with unverified scope (shadow mode does not call Organizations).
+
 ## I. Graph Query Profiling
 
 Neptune serves id lookups from the index; a property filter on a whole label

@@ -124,12 +124,13 @@ output "helm_values" {
       macieEnabled                = var.macie_enabled
     }
     collection = {
-      homeAccountId       = var.home_account_id
-      accountIds          = local.collection_account_ids
-      parentIds           = var.collection_parent_ids
-      regions             = var.collection_regions
-      incrementalQueueUrl = aws_sqs_queue.incremental.url
-      recomputeQueueUrl   = aws_sqs_queue.recompute.url
+      homeAccountId            = var.home_account_id
+      accountIds               = local.collection_account_ids
+      parentIds                = var.collection_parent_ids
+      regions                  = var.collection_regions
+      incrementalQueueUrl      = aws_sqs_queue.incremental.url
+      recomputeQueueUrl        = aws_sqs_queue.recompute.url
+      detectionIngressQueueUrl = aws_sqs_queue.detection_ingress.url
     }
     networkPolicies = {
       enabled = true
