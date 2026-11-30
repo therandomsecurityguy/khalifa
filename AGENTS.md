@@ -258,3 +258,4 @@ and in `CHANGELOG.md` under **Unreleased**:
 | Contributing (humans)                                          | [`CONTRIBUTING.md`](CONTRIBUTING.md)                                                                                                       |
 | Vulnerability disclosure                                       | [`SECURITY.md`](SECURITY.md)                                                                                                               |
 | Defend loop (Phase 6) design and safety review                 | [`docs/phase6-defend-loop.md`](docs/phase6-defend-loop.md)                                                                                 |
+| First executor design note (deactivate one IAM access key)     | [`docs/phase6-action-deactivate-iam-access-key.md`](docs/phase6-action-deactivate-iam-access-key.md)                                       |
