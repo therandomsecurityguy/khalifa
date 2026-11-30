@@ -19,6 +19,7 @@
     "recomputeWorker",
     "detectionIngress",
     "targetedRerun",
+    "responseExecutor",
     "threatIntelImport",
     "flowLogAnalyzer",
     "cloudtrailAnalyzer",
@@ -58,7 +59,8 @@
         "dspmScanner",
         "policyEvaluator",
         "leastPrivilegeSweep",
-        "externalSecrets"
+        "externalSecrets",
+        "responseExecutor"
       ],
       "properties": {
         "api": { "$ref": "#/definitions/serviceAccount" },
@@ -72,7 +74,8 @@
         "dspmScanner": { "$ref": "#/definitions/serviceAccount" },
         "policyEvaluator": { "$ref": "#/definitions/serviceAccount" },
         "leastPrivilegeSweep": { "$ref": "#/definitions/serviceAccount" },
-        "externalSecrets": { "$ref": "#/definitions/serviceAccount" }
+        "externalSecrets": { "$ref": "#/definitions/serviceAccount" },
+        "responseExecutor": { "$ref": "#/definitions/serviceAccount" }
       }
     },
     "config": {
@@ -248,6 +251,7 @@
     "recomputeWorker": { "$ref": "#/definitions/recomputeWorker" },
     "detectionIngress": { "$ref": "#/definitions/detectionIngress" },
     "targetedRerun": { "$ref": "#/definitions/targetedRerun" },
+    "responseExecutor": { "$ref": "#/definitions/responseExecutor" },
     "threatIntelImport": { "$ref": "#/definitions/cronJob" },
     "flowLogAnalyzer": { "$ref": "#/definitions/cronJob" },
     "cloudtrailAnalyzer": { "$ref": "#/definitions/cronJob" },
@@ -621,6 +625,28 @@
         "resources": { "$ref": "#/definitions/resources" }
       }
     },
+    "responseExecutor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "image",
+        "mode",
+        "pollSeconds",
+        "replicas",
+        "podAnnotations",
+        "podLabels",
+        "resources"
+      ],
+      "properties": {
+        "image": { "$ref": "#/definitions/image" },
+        "mode": { "type": "string", "enum": ["off", "verify"] },
+        "pollSeconds": { "type": "integer", "minimum": 1, "maximum": 3600 },
+        "replicas": { "type": "integer", "minimum": 1 },
+        "podAnnotations": { "$ref": "#/definitions/stringMap" },
+        "podLabels": { "$ref": "#/definitions/stringMap" },
+        "resources": { "$ref": "#/definitions/resources" }
+      }
+    },
     "collection": {
       "type": "object",
       "additionalProperties": false,
@@ -929,7 +955,8 @@
                     "policy-evaluator",
                     "least-privilege-sweep",
                     "detection-ingress",
-                    "targeted-rerun"
+                    "targeted-rerun",
+                    "response-executor"
                   ]
                 }
               }

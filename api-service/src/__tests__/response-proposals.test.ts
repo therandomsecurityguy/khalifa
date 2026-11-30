@@ -55,6 +55,8 @@ const proposal: ResponseProposalRecord = {
   statusHistory: [
     { status: 'proposed', at: '2026-11-29T10:00:00.000Z', by: 'analyst@example.com', note: '' },
   ],
+  verifiedAt: null,
+  verification: null,
 };
 
 const validBody = () => ({
@@ -223,6 +225,34 @@ describe('mapResponseProposalRecord', () => {
     });
     expect(mapped.target.params).toEqual({ a: 'b' });
     expect(({} as Record<string, unknown>).boom).toBeUndefined();
+  });
+
+  it('surfaces a bounded executor verification and degrades a malformed one', () => {
+    const mapped = mapResponseProposalRecord({
+      id: proposal.id,
+      verifiedAt: '2026-11-30T10:00:00.000Z',
+      verification: {
+        outcome: 'blocked',
+        reasons: ['first', 'x'.repeat(400), 42],
+        source: 'graph',
+        checkedAt: '2026-11-30T10:00:00.000Z',
+      },
+    });
+    expect(mapped.verifiedAt).toBe('2026-11-30T10:00:00.000Z');
+    expect(mapped.verification).toEqual({
+      outcome: 'blocked',
+      reasons: ['first', 'x'.repeat(300)],
+      source: 'graph',
+      checkedAt: '2026-11-30T10:00:00.000Z',
+    });
+
+    expect(
+      mapResponseProposalRecord({ id: proposal.id, verification: { outcome: 'maybe' } })
+        .verification
+    ).toBeNull();
+    expect(
+      mapResponseProposalRecord({ id: proposal.id, verification: 'nope' }).verification
+    ).toBeNull();
   });
 });
 

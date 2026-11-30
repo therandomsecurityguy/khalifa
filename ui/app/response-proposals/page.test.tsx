@@ -39,6 +39,8 @@ function proposal(overrides: Partial<ResponseProposal> = {}): ResponseProposal {
     statusHistory: [
       { status: 'proposed', at: '2026-11-29T10:00:00.000Z', by: 'analyst@example.com', note: '' },
     ],
+    verifiedAt: null,
+    verification: null,
     ...overrides,
   };
 }

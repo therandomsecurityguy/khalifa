@@ -32,6 +32,7 @@ import { importThreatIntel, parseS3Uri, validateTtlDays } from '../threat-intel-
 import { recomputeMinIntervalSeconds, runRecomputeWorker } from '../recompute-worker';
 import { runDetectionIngress } from '../detection-ingress';
 import { runTargetedRerun, targetedRerunMinIntervalSeconds } from '../targeted-rerun';
+import { runResponseExecutor } from '../response-executor';
 
 export { createHttpGraphWriter } from '../shared/graph-writer-client';
 
@@ -47,6 +48,7 @@ export type RuntimeCommand =
   | 'recompute-worker'
   | 'detection-ingress'
   | 'targeted-rerun'
+  | 'response-executor'
   | 'dspm-scanner'
   | 'policy-evaluator'
   | 'least-privilege-sweep';
@@ -64,6 +66,7 @@ interface RuntimeDependencies {
   runRecomputeWorker?: typeof runRecomputeWorker;
   runDetectionIngress?: typeof runDetectionIngress;
   runTargetedRerun?: typeof runTargetedRerun;
+  runResponseExecutor?: typeof runResponseExecutor;
   runDspm?: typeof runDspmScan;
   runPolicyEvaluation?: typeof runPolicyEvaluation;
   runLeastPrivilegeSweep?: typeof runLeastPrivilegeSweep;
@@ -85,6 +88,7 @@ const commands = new Set<RuntimeCommand>([
   'recompute-worker',
   'detection-ingress',
   'targeted-rerun',
+  'response-executor',
   'dspm-scanner',
   'policy-evaluator',
   'least-privilege-sweep',
@@ -104,6 +108,7 @@ Commands:
   recompute-worker         Drain the recompute queue and re-run policy evaluation
   detection-ingress        Drain the detection-ingress queue (Security Hub findings shadow mode)
   targeted-rerun           Drain the targeted re-run queue and run the named risk rules
+  response-executor        Record graph pre-checks for approved action proposals (verify mode)
   dspm-scanner             Scan S3 objects and Lambda env vars for secrets
   policy-evaluator         Resolve effective permissions and escalation paths once
   least-privilege-sweep     Rightsize over-permissioned principals once`;
@@ -259,6 +264,21 @@ export function validateRuntime(command: RuntimeCommand, environment: NodeJS.Pro
     required(environment, 'TARGETED_RERUN_QUEUE_URL');
     required(environment, 'NEPTUNE_ENDPOINT');
     targetedRerunMinIntervalSeconds(environment);
+    return;
+  }
+  if (command === 'response-executor') {
+    required(environment, 'AWS_REGION');
+    required(environment, 'RESPONSE_PROPOSALS_TABLE');
+    required(environment, 'NEPTUNE_ENDPOINT');
+    // Only verify mode exists in this slice; execute ships in 6b-2c behind its
+    // own review and kill switch.
+    const mode = environment.RESPONSE_EXECUTOR_MODE?.trim() || 'verify';
+    if (mode !== 'off' && mode !== 'verify') {
+      throw new Error(
+        "RESPONSE_EXECUTOR_MODE must be 'off' or 'verify'; execution ships in the reviewed 6b-2c slice"
+      );
+    }
+    positiveInteger(environment, 'RESPONSE_EXECUTOR_POLL_SECONDS', 30, 3600);
     return;
   }
   if (command === 'threat-intel-import') {
@@ -742,6 +762,11 @@ export async function runCommand(
       signal,
     });
     logger.info('Targeted re-run worker stopped', summary);
+  } else if (command === 'response-executor') {
+    const summary = await (dependencies.runResponseExecutor || runResponseExecutor)(environment, {
+      signal,
+    });
+    logger.info('Response executor stopped', summary);
   } else if (command === 'dspm-scanner') {
     const summary = await (dependencies.runDspm || runDspmScan)({}, {}, environment);
     logger.info('DSPM scan complete', summary);

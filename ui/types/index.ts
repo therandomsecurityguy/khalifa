@@ -549,6 +549,15 @@ export interface ProposalStatusEntry {
   note: string;
 }
 
+// The executor's graph pre-check (verify mode); advisory — execution
+// re-verifies against live AWS before acting.
+export interface ProposalVerification {
+  outcome: 'ready' | 'blocked';
+  reasons: string[];
+  source: string;
+  checkedAt: string;
+}
+
 export interface ResponseProposal {
   id: string;
   action: ResponseAction;
@@ -564,6 +573,8 @@ export interface ResponseProposal {
   decidedAt: string | null;
   decisionNote: string | null;
   statusHistory: ProposalStatusEntry[];
+  verifiedAt: string | null;
+  verification: ProposalVerification | null;
 }
 
 export interface AiAgentDetail {

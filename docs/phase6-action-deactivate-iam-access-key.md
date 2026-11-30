@@ -102,6 +102,14 @@ to `verify`/`off` (values + rollout restart) is the kill switch; a proposal
 already in `executing` during a flip is finished or failed by the same worker
 instance, never orphaned.
 
+Implementation note (2026-11-30): **6b-2b shipped** — the worker exists in
+verify mode with graph-only pre-checks (`ready`/`blocked` verdicts recorded once
+per proposal and shown on the proposal detail page), its own IRSA role reaching
+only the proposals table and the graph, and no mutation code, member IAM, or
+alerting. 6b-2c remains the slice that adds live freshness, the mutation,
+caps, SNS alerting, and the member-role template — behind the same worker's
+`execute` mode.
+
 ## 5. Caps and blast radius
 
 - **≤5 executions per account per trailing 24 h** and **≤20 globally per

@@ -46,6 +46,8 @@ function proposal(overrides: Partial<ResponseProposal> = {}): ResponseProposal {
     statusHistory: [
       { status: 'proposed', at: '2026-11-29T10:00:00.000Z', by: 'analyst@example.com', note: '' },
     ],
+    verifiedAt: null,
+    verification: null,
     ...overrides,
   };
 }
@@ -142,5 +144,47 @@ describe('ResponseProposalDetailPage', () => {
 
     expect(await screen.findByText(/cannot be approved or denied/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+  });
+
+  it('shows the not-yet-verified state', async () => {
+    render(<ResponseProposalDetailPage />);
+    expect(await screen.findByText(/Not verified yet/)).toBeInTheDocument();
+  });
+
+  it('renders a recorded ready verification', async () => {
+    (getResponseProposal as jest.Mock).mockResolvedValue(
+      proposal({
+        verifiedAt: '2026-11-30T10:00:00.000Z',
+        verification: {
+          outcome: 'ready',
+          reasons: [],
+          source: 'graph',
+          checkedAt: '2026-11-30T10:00:00.000Z',
+        },
+      })
+    );
+    render(<ResponseProposalDetailPage />);
+
+    expect(await screen.findByText('ready')).toBeInTheDocument();
+    expect(screen.getByText(/checked/)).toBeInTheDocument();
+    expect(screen.getByText(/A pre-check only/)).toBeInTheDocument();
+  });
+
+  it('renders a blocked verification with its reasons', async () => {
+    (getResponseProposal as jest.Mock).mockResolvedValue(
+      proposal({
+        verifiedAt: '2026-11-30T10:00:00.000Z',
+        verification: {
+          outcome: 'blocked',
+          reasons: ['key status is Inactive, not Active'],
+          source: 'graph',
+          checkedAt: '2026-11-30T10:00:00.000Z',
+        },
+      })
+    );
+    render(<ResponseProposalDetailPage />);
+
+    expect(await screen.findByText('blocked')).toBeInTheDocument();
+    expect(screen.getByText('key status is Inactive, not Active')).toBeInTheDocument();
   });
 });

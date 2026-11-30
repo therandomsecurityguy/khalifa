@@ -60,6 +60,11 @@ serviceAccounts:
     name: ''
     annotations: {}
     automountServiceAccountToken: true
+  responseExecutor:
+    create: true
+    name: ''
+    annotations: {}
+    automountServiceAccountToken: true
   externalSecrets:
     create: true
     name: ''
@@ -382,6 +387,24 @@ targetedRerun:
   # Minimum seconds between targeted rule re-runs; messages that arrive sooner
   # stay on the queue for redelivery (the scheduled run remains the floor).
   minIntervalSeconds: 300
+  replicas: 1
+  podAnnotations: {}
+  podLabels: {}
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi
+
+responseExecutor:
+  image: ''
+  # off | verify. Verify records graph pre-checks on approved
+  # deactivate-iam-access-key proposals (Verification in the UI) and never
+  # mutates; execution ships in the reviewed slice 6b-2c behind its own switch.
+  mode: 'off'
+  pollSeconds: 30
   replicas: 1
   podAnnotations: {}
   podLabels: {}

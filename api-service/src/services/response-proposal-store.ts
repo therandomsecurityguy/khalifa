@@ -37,6 +37,15 @@ export interface ProposalStatusEntry {
   note: string;
 }
 
+// The executor's graph pre-check (slice 6b-2b, verify mode). Advisory only:
+// execution re-checks freshness live before acting, and never trusts this.
+export interface ProposalVerification {
+  outcome: 'ready' | 'blocked';
+  reasons: string[];
+  source: string;
+  checkedAt: string;
+}
+
 export interface ResponseProposalRecord {
   id: string;
   action: ResponseAction;
@@ -52,6 +61,9 @@ export interface ResponseProposalRecord {
   decidedAt: string | null;
   decisionNote: string | null;
   statusHistory: ProposalStatusEntry[];
+  /** Executor graph pre-check; null until the verify-mode worker records one. */
+  verifiedAt: string | null;
+  verification: ProposalVerification | null;
 }
 
 export interface ResponseProposalFields {
@@ -72,6 +84,7 @@ const MAX_PARAM_KEY = 64;
 const MAX_PARAM_VALUE = 512;
 const MAX_PROPOSALS = 500;
 const MAX_HISTORY = 50;
+const MAX_VERIFICATION_REASON = 300;
 const DAY_MS = 86_400_000;
 const DEFAULT_EXPIRY_DAYS = 3;
 const MAX_EXPIRY_DAYS = 30;
@@ -319,6 +332,28 @@ export function mapResponseProposalRecord(record: Record<string, unknown>): Resp
     decisionNote:
       typeof record.decisionNote === 'string' ? record.decisionNote.slice(0, MAX_NOTE) : null,
     statusHistory: history,
+    verifiedAt: typeof record.verifiedAt === 'string' ? record.verifiedAt.slice(0, 40) : null,
+    verification: mapVerification(record.verification),
+  };
+}
+
+// The executor's verdict, re-validated on read; a malformed value degrades to
+// "no verification recorded" rather than reaching a response.
+function mapVerification(raw: unknown): ProposalVerification | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
+  if (record.outcome !== 'ready' && record.outcome !== 'blocked') return null;
+  const reasons = Array.isArray(record.reasons)
+    ? record.reasons
+        .filter((reason): reason is string => typeof reason === 'string')
+        .slice(0, 10)
+        .map((reason) => reason.slice(0, MAX_VERIFICATION_REASON))
+    : [];
+  return {
+    outcome: record.outcome,
+    reasons,
+    source: typeof record.source === 'string' ? record.source.slice(0, 32) : '',
+    checkedAt: typeof record.checkedAt === 'string' ? record.checkedAt.slice(0, 40) : '',
   };
 }
 
@@ -378,6 +413,8 @@ export class ResponseProposalStore {
       decidedAt: null,
       decisionNote: null,
       statusHistory: [{ status: 'proposed', at: now, by: actor, note: '' }],
+      verifiedAt: null,
+      verification: null,
     };
     await this.docClient.send(
       new PutCommand({

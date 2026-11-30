@@ -53,6 +53,13 @@ const targetedRerunEnvironment = {
     'https://sqs.us-west-2.amazonaws.com/111122223333/khalifa-targeted-rerun.fifo',
 };
 
+const responseExecutorEnvironment = {
+  AWS_REGION: 'us-west-2',
+  NEPTUNE_ENDPOINT: 'cluster:8182',
+  RESPONSE_PROPOSALS_TABLE: 'khalifa-response-proposals',
+  RESPONSE_EXECUTOR_MODE: 'verify',
+};
+
 const threatIntelEnvironment = {
   AWS_REGION: 'us-west-2',
   THREAT_INDICATORS_TABLE: 'khalifa-threat-indicators',
@@ -175,6 +182,25 @@ describe('Kubernetes runtime', () => {
         TARGETED_RERUN_MIN_INTERVAL_SECONDS: 'nope',
       })
     ).toThrow('TARGETED_RERUN_MIN_INTERVAL_SECONDS must be an integer between 0 and 86400');
+    expect(() => validateRuntime('response-executor', responseExecutorEnvironment)).not.toThrow();
+    expect(() =>
+      validateRuntime('response-executor', {
+        ...responseExecutorEnvironment,
+        RESPONSE_PROPOSALS_TABLE: '',
+      })
+    ).toThrow('RESPONSE_PROPOSALS_TABLE is required');
+    expect(() =>
+      validateRuntime('response-executor', {
+        ...responseExecutorEnvironment,
+        RESPONSE_EXECUTOR_MODE: 'execute',
+      })
+    ).toThrow('execution ships in the reviewed 6b-2c slice');
+    expect(() =>
+      validateRuntime('response-executor', {
+        ...responseExecutorEnvironment,
+        RESPONSE_EXECUTOR_POLL_SECONDS: '0',
+      })
+    ).toThrow('RESPONSE_EXECUTOR_POLL_SECONDS must be an integer between 1 and 3600');
     expect(() =>
       validateRuntime('threat-intel-import', {
         AWS_REGION: 'us-west-2',
@@ -347,6 +373,25 @@ describe('Kubernetes runtime', () => {
     await expect(
       runCommand('targeted-rerun', targetedRerunEnvironment, new AbortController().signal, {
         runTargetedRerun: failing,
+      })
+    ).rejects.toThrow('boom');
+  });
+
+  it('starts the response executor with the signal and reports its summary', async () => {
+    const worker = jest.fn().mockResolvedValue({ polls: 1, verified: 1 });
+    await expect(
+      runCommand('response-executor', responseExecutorEnvironment, new AbortController().signal, {
+        runResponseExecutor: worker,
+      })
+    ).resolves.toBeUndefined();
+    expect(worker).toHaveBeenCalledWith(responseExecutorEnvironment, {
+      signal: expect.any(AbortSignal),
+    });
+
+    const failing = jest.fn().mockRejectedValue(new Error('boom'));
+    await expect(
+      runCommand('response-executor', responseExecutorEnvironment, new AbortController().signal, {
+        runResponseExecutor: failing,
       })
     ).rejects.toThrow('boom');
   });

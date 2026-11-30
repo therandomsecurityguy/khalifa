@@ -23,6 +23,7 @@ COPY lambdas/least-privilege-sweep/package.json ./lambdas/least-privilege-sweep/
 COPY lambdas/list-accounts/package.json ./lambdas/list-accounts/
 COPY lambdas/policy-evaluator/package.json ./lambdas/policy-evaluator/
 COPY lambdas/recompute-worker/package.json ./lambdas/recompute-worker/
+COPY lambdas/response-executor/package.json ./lambdas/response-executor/
 COPY lambdas/runtime/package.json ./lambdas/runtime/
 COPY lambdas/shared/package.json ./lambdas/shared/
 COPY lambdas/targeted-rerun/package.json ./lambdas/targeted-rerun/
