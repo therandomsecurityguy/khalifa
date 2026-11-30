@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Phase 6 response executor, verify mode (slice 6b-2b)
+
+### Added
+
+- **Response executor (verify mode)**: new `response-executor` runtime command and Deployment with its own IRSA role (`responseExecutor.mode: off|verify`, default `off`). It polls the proposals table for approved, unexpired `deactivate-iam-access-key` proposals and records a **graph-based pre-check** once per proposal (`verifiedAt` + `verification { outcome: ready|blocked, reasons, source: 'graph', checkedAt }`): the key exists and is `Active`, its owning user is present, and the last-active-key guard is honored (refused unless the proposal carries `target.params.allowLastActiveKey: 'true'`). **It cannot mutate anything**: this slice holds no member-role assumption, no `iam:*` grants, no SNS publish — the role reaches only the proposals table (`GetItem`/`UpdateItem`/`Scan`) and the graph (read), and execution ships in the separately reviewed 6b-2c slice behind its own kill switch. The API surfaces the verification on `GET /response-proposals/:id` and the proposal detail UI renders it (`ready`/`blocked` with reasons, plus the explicit "pre-check only — nothing executes" statement). Also adds the shared `gremlinLiteral` helper for building queries from stored data. Network policies and the module's egress component lists include the new `response-executor` workload.
+
 ## [Unreleased] - Phase 6 first executor design note
 
 ### Added

@@ -158,6 +158,7 @@ output "helm_values" {
               "least-privilege-sweep",
               "detection-ingress",
               "targeted-rerun",
+              "response-executor",
             ]
           },
         ],
@@ -188,6 +189,7 @@ output "helm_values" {
               "least-privilege-sweep",
               "detection-ingress",
               "targeted-rerun",
+              "response-executor",
             ]
           },
         ] : []

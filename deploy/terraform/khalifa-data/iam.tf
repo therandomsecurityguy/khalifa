@@ -810,6 +810,39 @@ resource "aws_iam_role_policy" "policy_evaluator" {
   })
 }
 
+resource "aws_iam_role_policy" "response_executor" {
+  name = "${local.name}-response-executor"
+  role = aws_iam_role.workloads["response-executor"].id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    # Verify mode (slice 6b-2b) only: proposal reads and verdict writes plus
+    # graph reads. The member-account AssumeRole, SNS publish, and iam:*
+    # grants arrive with execution (6b-2c), each an explicit operator
+    # confirmation at apply (AGENTS.md §1.1); this role cannot mutate anything.
+    Statement = [
+      {
+        Sid    = "ProposalsVerify"
+        Effect = "Allow"
+        Action = [
+          "dynamodb:GetItem",
+          "dynamodb:UpdateItem",
+          "dynamodb:Scan",
+        ]
+        Resource = [aws_dynamodb_table.response_proposals.arn]
+      },
+      {
+        Sid    = "NeptuneRead"
+        Effect = "Allow"
+        Action = [
+          "neptune-db:ReadDataViaQuery",
+          "neptune-db:GetEngineStatus",
+        ]
+        Resource = [local.neptune_resource_arn]
+      },
+    ]
+  })
+}
+
 resource "aws_iam_role_policy" "least_privilege_sweep" {
   name = "${local.name}-least-privilege-sweep"
   role = aws_iam_role.workloads["least-privilege-sweep"].id

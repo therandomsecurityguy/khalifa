@@ -367,6 +367,30 @@ run, and the scheduled rule run remains the floor. Both workers render from
   `collection_parent_ids` are counted with unverified scope (shadow mode does
   not call Organizations).
 
+### Runbook: Response executor (verify mode)
+
+The response executor is Phase 6's first mutating **worker stage** — and in this
+slice (6b-2b) it is deliberately **not mutating at all**: it records graph
+pre-checks on approved `deactivate-iam-access-key` proposals. It renders when
+`responseExecutor.mode` is `verify` (default `off`); execution ships in the
+separately reviewed 6b-2c slice behind its own kill switch.
+
+- What it reads: the `response-proposals` table (approved, unexpired,
+  not-yet-verified `deactivate-iam-access-key` rows) and the graph (key vertex
+  status, owning user, the user's Active-key count).
+- What it writes: `verifiedAt` + `verification { outcome: ready|blocked,
+reasons, source: 'graph', checkedAt }` on the proposal, once
+  (`attribute_not_exists(verifiedAt)`) — visible on the proposal detail page.
+  A blocked verdict means the graph disagrees with the proposal (key missing or
+  not Active, user absent, or last-active-key guard without the explicit
+  `allowLastActiveKey` param); it does not mutate the proposal's status.
+- What it never does: assume member roles, call any AWS mutation, or publish
+  anything. A failed graph read writes nothing and is retried next poll; watch
+  `Proposal verified` / `Response executor poll` in its logs.
+- Honesty: the verdict is a graph pre-check (up to one collection cycle stale)
+  and never authorizes anything — execution re-verifies against live AWS before
+  acting, per `docs/phase6-action-deactivate-iam-access-key.md`.
+
 ## I. Graph Query Profiling
 
 Neptune serves id lookups from the index; a property filter on a whole label

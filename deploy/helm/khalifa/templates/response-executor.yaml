@@ -1,0 +1,66 @@
+{{- if ne .Values.responseExecutor.mode "off" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "khalifa.fullname" . }}-response-executor
+  labels:
+    {{- include "khalifa.labels" . | nindent 4 }}
+    app.kubernetes.io/component: response-executor
+spec:
+  replicas: {{ .Values.responseExecutor.replicas }}
+  selector:
+    matchLabels:
+      {{- include "khalifa.selectorLabels" (dict "root" . "component" "response-executor") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "khalifa.selectorLabels" (dict "root" . "component" "response-executor") | nindent 8 }}
+        {{- with .Values.responseExecutor.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.responseExecutor.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      # Verify mode (slice 6b-2b) records graph pre-checks only. The role
+      # reaches the proposals table and the graph; no member role, no AWS
+      # mutation, nothing to execute.
+      serviceAccountName: {{ include "khalifa.serviceAccountName" (dict "root" . "key" "responseExecutor" "suffix" "response-executor") }}
+      automountServiceAccountToken: {{ .Values.serviceAccounts.responseExecutor.automountServiceAccountToken }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "khalifa.podSecurityContext" . | nindent 8 }}
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        {{- include "khalifa.topologySpreadConstraints" (dict "root" . "component" "response-executor") | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: response-executor
+          image: {{ required "responseExecutor.image must be an immutable repository@sha256 digest" .Values.responseExecutor.image | quote }}
+          imagePullPolicy: IfNotPresent
+          args: ["response-executor"]
+          securityContext:
+            {{- include "khalifa.containerSecurityContext" . | nindent 12 }}
+          env:
+            - name: RESPONSE_EXECUTOR_MODE
+              value: {{ .Values.responseExecutor.mode | quote }}
+            - name: RESPONSE_EXECUTOR_POLL_SECONDS
+              value: {{ .Values.responseExecutor.pollSeconds | quote }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "khalifa.fullname" . }}-config
+            - configMapRef:
+                name: {{ include "khalifa.fullname" . }}-collection
+          resources:
+            {{- toYaml .Values.responseExecutor.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

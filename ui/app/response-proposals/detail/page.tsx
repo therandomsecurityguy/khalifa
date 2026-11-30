@@ -28,6 +28,7 @@ import {
   Td,
   TextField,
   Th,
+  TONES,
 } from '@/components/ui';
 
 const BACK = { backHref: '/response-proposals', backLabel: '← Back to response proposals' };
@@ -228,6 +229,42 @@ export default function ResponseProposalDetailPage() {
                   {' — an approved proposal still expires; nothing executes.'}
                 </Field>
               </dl>
+            )}
+          </Card>
+
+          <Card title="Verification">
+            {detail.verification === null ? (
+              <p className="text-sm text-gray-600">
+                Not verified yet — the response executor (verify mode) records a graph pre-check
+                once it runs. It never mutates anything: execution ships separately and re-checks
+                freshness live before acting.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Badge
+                    tone={detail.verification.outcome === 'ready' ? TONES.success : TONES.warning}
+                  >
+                    {detail.verification.outcome}
+                  </Badge>
+                  <span className="text-sm text-gray-600">
+                    checked {formatTimestamp(detail.verification.checkedAt)} (source:{' '}
+                    {detail.verification.source || 'unknown'})
+                  </span>
+                </div>
+                {detail.verification.reasons.length > 0 && (
+                  <ul className="list-disc space-y-1 pl-5 text-sm text-gray-700">
+                    {detail.verification.reasons.map((reason) => (
+                      <li key={reason}>{reason}</li>
+                    ))}
+                  </ul>
+                )}
+                <p className="text-xs text-gray-500">
+                  A pre-check only: nothing executes from a verification, and execution re-verifies
+                  against live AWS (key still Active, same user, not the last Active key) before
+                  acting.
+                </p>
+              </div>
             )}
           </Card>
 

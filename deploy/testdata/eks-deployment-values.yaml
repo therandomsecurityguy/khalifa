@@ -33,6 +33,9 @@ serviceAccounts:
   leastPrivilegeSweep:
     annotations:
       eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/validation-khalifa-least-privilege-sweep
+  responseExecutor:
+    annotations:
+      eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/validation-khalifa-response-executor
 
 config:
   awsRegion: us-west-2
@@ -154,6 +157,10 @@ detectionIngress:
 targetedRerun:
   image: 111122223333.dkr.ecr.us-west-2.amazonaws.com/khalifa-runtime@sha256:4444444444444444444444444444444444444444444444444444444444444444
 
+responseExecutor:
+  image: 111122223333.dkr.ecr.us-west-2.amazonaws.com/khalifa-runtime@sha256:4444444444444444444444444444444444444444444444444444444444444444
+  mode: verify
+
 dspmScanner:
   image: 111122223333.dkr.ecr.us-west-2.amazonaws.com/khalifa-runtime@sha256:4444444444444444444444444444444444444444444444444444444444444444
   schedule: '0 4 * * *'
@@ -211,6 +218,7 @@ networkPolicies:
         - least-privilege-sweep
         - detection-ingress
         - targeted-rerun
+        - response-executor
     - cidr: 10.30.0.0/24
       ports:
         - protocol: TCP
@@ -228,6 +236,7 @@ networkPolicies:
         - least-privilege-sweep
         - detection-ingress
         - targeted-rerun
+        - response-executor
 
 # The runtime secret is supplied by External Secrets; the chart no longer
 # accepts collection.externalId / graphWriter.token.
