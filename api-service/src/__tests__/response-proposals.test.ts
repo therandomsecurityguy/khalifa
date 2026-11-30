@@ -145,6 +145,17 @@ describe('parseResponseProposalFields', () => {
       { ...validBody(), target: { accountId: ACCOUNT, resourceArn: ARN, params: { k: 1 } } },
       'params values',
     ],
+    [
+      {
+        ...validBody(),
+        target: {
+          accountId: ACCOUNT,
+          resourceArn: ARN,
+          params: JSON.parse('{"__proto__":"boom"}'),
+        },
+      },
+      'may not be',
+    ],
     [{ ...validBody(), ruleId: 'RULE-18' }, 'ruleId must match'],
     [{ ...validBody(), issueId: '' }, 'issueId must be'],
     [{ ...validBody(), expiresAt: '2026-11-29T09:00:00Z' }, 'in the future'],
@@ -199,6 +210,19 @@ describe('mapResponseProposalRecord', () => {
     expect(mapped.status).toBe('proposed');
     expect(mapped.target.params).toEqual({ a: 'b' });
     expect(mapped.statusHistory).toEqual([{ status: 'proposed', at: 'x', by: 'y', note: '' }]);
+  });
+
+  it('drops prototype-polluting param keys read from DynamoDB', () => {
+    const mapped = mapResponseProposalRecord({
+      id: proposal.id,
+      target: {
+        accountId: ACCOUNT,
+        resourceArn: ARN,
+        params: JSON.parse('{"__proto__":"boom","a":"b"}'),
+      },
+    });
+    expect(mapped.target.params).toEqual({ a: 'b' });
+    expect(({} as Record<string, unknown>).boom).toBeUndefined();
   });
 });
 

@@ -81,6 +81,8 @@ const ARN_PATTERN = /^arn:aws[\w-]*:[\w-]+:[a-z0-9-]*:[0-9]{0,12}:.+/;
 const RULE_ID_PATTERN = /^RULE-\d{3}$/;
 // Crockford base32: no I, L, O, U; 26 characters (48-bit time + 80-bit random).
 export const PROPOSAL_ID_PATTERN = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+// Never writable as a property name, in either direction.
+const BLOCKED_PARAM_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 const STATUSES: ResponseProposalStatus[] = ['proposed', 'approved', 'denied', 'expired'];
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
@@ -145,17 +147,24 @@ function parseTarget(raw: unknown): { target: ProposalTarget } | { error: string
     if (entries.length > MAX_PARAMS) {
       return { error: `target.params must have at most ${MAX_PARAMS} entries` };
     }
+    const pairs: Array<[string, string]> = [];
     for (const [key, value] of entries) {
       const name = key.trim();
       if (!name || name.length > MAX_PARAM_KEY) {
         return { error: `target.params keys must be 1-${MAX_PARAM_KEY} characters` };
       }
+      if (BLOCKED_PARAM_KEYS.has(name)) {
+        return { error: `target.params keys may not be ${[...BLOCKED_PARAM_KEYS].join('/')}` };
+      }
       const text = trimmed(value, MAX_PARAM_VALUE);
       if (text === null) {
         return { error: `target.params values must be strings of 1-${MAX_PARAM_VALUE} characters` };
       }
-      params[name] = text;
+      pairs.push([name, text]);
     }
+    // Object.fromEntries creates data properties, so even a hostile key could
+    // never reach a prototype; the blocklist above keeps such keys out anyway.
+    Object.assign(params, Object.fromEntries(pairs));
   }
   return { target: { accountId, resourceArn, params } };
 }
@@ -258,13 +267,17 @@ export function mapResponseProposalRecord(record: Record<string, unknown>): Resp
     typeof targetRaw.params === 'object' &&
     !Array.isArray(targetRaw.params)
   ) {
+    const pairs: Array<[string, string]> = [];
     for (const [key, value] of Object.entries(targetRaw.params as Record<string, unknown>).slice(
       0,
       MAX_PARAMS
     )) {
-      if (typeof value === 'string')
-        params[key.slice(0, MAX_PARAM_KEY)] = value.slice(0, MAX_PARAM_VALUE);
+      const name = key.slice(0, MAX_PARAM_KEY);
+      if (BLOCKED_PARAM_KEYS.has(name)) continue;
+      if (typeof value === 'string') pairs.push([name, value.slice(0, MAX_PARAM_VALUE)]);
     }
+    // Data properties, never prototype writes; blocked keys are dropped above.
+    Object.assign(params, Object.fromEntries(pairs));
   }
   const history: ProposalStatusEntry[] = Array.isArray(record.statusHistory)
     ? record.statusHistory
