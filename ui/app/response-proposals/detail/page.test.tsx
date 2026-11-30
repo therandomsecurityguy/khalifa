@@ -1,0 +1,146 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import {
+  approveResponseProposal,
+  denyResponseProposal,
+  getResponseProposal,
+  getSession,
+} from '@/lib/api';
+import type { ResponseProposal } from '@/types';
+import ResponseProposalDetailPage from './page';
+
+const PROPOSAL_ID = '01JCXW0S5V7M8Q9R0T1Y2Z3A4B';
+let mockSearch = `id=${PROPOSAL_ID}`;
+
+jest.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(mockSearch),
+}));
+
+jest.mock('@/lib/api', () => ({
+  ...jest.requireActual('@/lib/api'),
+  approveResponseProposal: jest.fn(),
+  denyResponseProposal: jest.fn(),
+  getResponseProposal: jest.fn(),
+  getSession: jest.fn(),
+}));
+
+function proposal(overrides: Partial<ResponseProposal> = {}): ResponseProposal {
+  return {
+    id: PROPOSAL_ID,
+    action: 'deactivate-iam-access-key',
+    target: {
+      accountId: '111122223333',
+      resourceArn: 'arn:aws:iam::111122223333:access-key/AKIAEXAMPLE',
+      params: {},
+    },
+    ruleId: 'RULE-018',
+    issueId: null,
+    reason: 'Exposed key in a public repository',
+    status: 'proposed',
+    requestedBy: 'analyst@example.com',
+    requestedAt: '2026-11-29T10:00:00.000Z',
+    expiresAt: '2026-12-02T10:00:00.000Z',
+    decidedBy: null,
+    decidedAt: null,
+    decisionNote: null,
+    statusHistory: [
+      { status: 'proposed', at: '2026-11-29T10:00:00.000Z', by: 'analyst@example.com', note: '' },
+    ],
+    ...overrides,
+  };
+}
+
+describe('ResponseProposalDetailPage', () => {
+  beforeEach(() => {
+    mockSearch = `id=${PROPOSAL_ID}`;
+    (getResponseProposal as jest.Mock).mockReset().mockResolvedValue(proposal());
+    (getSession as jest.Mock).mockResolvedValue({
+      email: 'admin@example.com',
+      role: 'Admin',
+      canManageIssues: true,
+    });
+    (approveResponseProposal as jest.Mock).mockReset();
+    (denyResponseProposal as jest.Mock).mockReset();
+  });
+
+  it('lets an Admin approve with a note and reloads the proposal', async () => {
+    (approveResponseProposal as jest.Mock).mockResolvedValue(
+      proposal({ status: 'approved', decidedBy: 'admin@example.com' })
+    );
+    render(<ResponseProposalDetailPage />);
+
+    await screen.findByText('Exposed key in a public repository');
+    await userEvent.type(screen.getByLabelText('Note (optional)'), 'verified with the owner');
+    await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+
+    await waitFor(() =>
+      expect(approveResponseProposal).toHaveBeenCalledWith(PROPOSAL_ID, 'verified with the owner')
+    );
+    await waitFor(() => expect(getResponseProposal).toHaveBeenCalledTimes(2));
+    expect(screen.getAllByText(/Nothing executes\./).length).toBeGreaterThan(0);
+  });
+
+  it('lets an Admin deny with an empty note', async () => {
+    (denyResponseProposal as jest.Mock).mockResolvedValue(
+      proposal({ status: 'denied', decidedBy: 'admin@example.com' })
+    );
+    render(<ResponseProposalDetailPage />);
+
+    await screen.findByText('Exposed key in a public repository');
+    await userEvent.click(screen.getByRole('button', { name: 'Deny' }));
+
+    await waitFor(() => expect(denyResponseProposal).toHaveBeenCalledWith(PROPOSAL_ID, ''));
+  });
+
+  it('tells an Analyst that Admin approval is required, without decision buttons', async () => {
+    (getSession as jest.Mock).mockResolvedValue({
+      email: 'analyst@example.com',
+      role: 'Analyst',
+      canManageIssues: true,
+    });
+    render(<ResponseProposalDetailPage />);
+
+    expect(await screen.findByText(/Admin approval required/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Deny' })).not.toBeInTheDocument();
+  });
+
+  it('shows the recorded decision for a decided proposal, without buttons', async () => {
+    (getResponseProposal as jest.Mock).mockResolvedValue(
+      proposal({
+        status: 'approved',
+        decidedBy: 'admin@example.com',
+        decidedAt: '2026-11-29T12:00:00.000Z',
+        decisionNote: 'verified with the owner',
+        statusHistory: [
+          {
+            status: 'proposed',
+            at: '2026-11-29T10:00:00.000Z',
+            by: 'analyst@example.com',
+            note: '',
+          },
+          {
+            status: 'approved',
+            at: '2026-11-29T12:00:00.000Z',
+            by: 'admin@example.com',
+            note: 'verified with the owner',
+          },
+        ],
+      })
+    );
+    render(<ResponseProposalDetailPage />);
+
+    expect(await screen.findByText(/by admin@example.com/)).toBeInTheDocument();
+    expect(screen.getAllByText('verified with the owner').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(screen.getAllByText(/an approved proposal still expires/).length).toBeGreaterThan(0);
+  });
+
+  it('states that an expired proposal cannot be decided', async () => {
+    (getResponseProposal as jest.Mock).mockResolvedValue(proposal({ status: 'expired' }));
+    render(<ResponseProposalDetailPage />);
+
+    expect(await screen.findByText(/cannot be approved or denied/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+  });
+});
