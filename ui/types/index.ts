@@ -526,6 +526,46 @@ export interface AccessReviewEntry {
   pending: number;
 }
 
+export type ResponseAction =
+  | 'notify-owners'
+  | 'draft-remediation-pr'
+  | 'deactivate-iam-access-key'
+  | 'revoke-role-sessions'
+  | 'remove-security-group-ingress'
+  | 'apply-s3-public-access-block';
+
+export type ResponseProposalStatus = 'proposed' | 'approved' | 'denied' | 'expired';
+
+export interface ProposalTarget {
+  accountId: string;
+  resourceArn: string;
+  params: Record<string, string>;
+}
+
+export interface ProposalStatusEntry {
+  status: ResponseProposalStatus;
+  at: string;
+  by: string;
+  note: string;
+}
+
+export interface ResponseProposal {
+  id: string;
+  action: ResponseAction;
+  target: ProposalTarget;
+  ruleId: string | null;
+  issueId: string | null;
+  reason: string;
+  status: ResponseProposalStatus;
+  requestedBy: string;
+  requestedAt: string;
+  expiresAt: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+  statusHistory: ProposalStatusEntry[];
+}
+
 export interface AiAgentDetail {
   agent: GraphVertex;
   role: GraphVertex | null;

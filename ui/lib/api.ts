@@ -40,6 +40,7 @@ import type {
   VendorRegisterEntry,
   AccessReviewEntry,
   ReviewDecisionKind,
+  ResponseProposal,
   TrendSeries,
   UnusedPermissions,
 } from '@/types';
@@ -626,6 +627,61 @@ export function deleteAccessReview(
   options: RequestOptions = {}
 ): Promise<{ id: string; deleted: boolean }> {
   return request(`/access-reviews/${encodeURIComponent(id)}`, options, { method: 'DELETE' });
+}
+
+export function getResponseProposals(
+  options: RequestOptions = {}
+): Promise<{ items: ResponseProposal[]; truncated: boolean }> {
+  return request('/response-proposals', options);
+}
+
+export function getResponseProposal(
+  id: string,
+  options: RequestOptions = {}
+): Promise<ResponseProposal> {
+  return request<{ proposal: ResponseProposal }>(
+    `/response-proposals/${encodeURIComponent(id)}`,
+    options
+  ).then((body) => body.proposal);
+}
+
+export function createResponseProposal(
+  fields: Record<string, unknown>,
+  options: RequestOptions = {}
+): Promise<ResponseProposal> {
+  return request<{ proposal: ResponseProposal }>('/response-proposals', options, {
+    method: 'POST',
+    body: JSON.stringify(fields),
+  }).then((body) => body.proposal);
+}
+
+function decideResponseProposal(
+  id: string,
+  decision: 'approve' | 'deny',
+  note: string,
+  options: RequestOptions = {}
+): Promise<ResponseProposal> {
+  return request<{ proposal: ResponseProposal }>(
+    `/response-proposals/${encodeURIComponent(id)}/${decision}`,
+    options,
+    { method: 'POST', body: JSON.stringify({ note }) }
+  ).then((body) => body.proposal);
+}
+
+export function approveResponseProposal(
+  id: string,
+  note = '',
+  options: RequestOptions = {}
+): Promise<ResponseProposal> {
+  return decideResponseProposal(id, 'approve', note, options);
+}
+
+export function denyResponseProposal(
+  id: string,
+  note = '',
+  options: RequestOptions = {}
+): Promise<ResponseProposal> {
+  return decideResponseProposal(id, 'deny', note, options);
 }
 
 export interface ComplianceAssessmentSummary {

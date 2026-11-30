@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Phase 6 response proposals UI (slice 6b-1)
+
+### Added
+
+- **Response proposals in the UI** (`/response-proposals`, nav entry added): the list shows every proposal newest-first with status (`proposed`/`approved`/`denied`/`expired`), target, expiry (flagged when passed), and requester; Analyst+ gets the propose form (catalogue action, exact target, required reason, optional originating rule and expiry) with the **no-executor statement part of the surface**, not just the docs. The detail page shows the target with a resource link, the reason, the full status history, and — for **Admins only** — the single-use **Approve/Deny** buttons with an optional note (Analyst/Viewer see "Admin approval required"; expired proposals state they cannot be decided). Display gating is cosmetic; the API's role floors and conditional write remain the enforcement. This completes 6b-1 (backend in the previous entry); executors remain gated on per-action design notes plus the design doc's §7 operator answers.
+
 ## [Unreleased] - Phase 6 response proposals, backend (slice 6b-1)
 
 ### Added

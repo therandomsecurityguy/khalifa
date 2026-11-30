@@ -43,6 +43,7 @@ describe('AppNav', () => {
       'Risk register',
       'Vendor register',
       'Access reviews',
+      'Response proposals',
       'Compliance',
       'Rules',
     ]);

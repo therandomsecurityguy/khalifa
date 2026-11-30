@@ -15,6 +15,7 @@ export const APP_SECTIONS: ReadonlyArray<{ label: string; routes: readonly AppRo
       { href: '/risks', label: 'Risk register' },
       { href: '/vendors', label: 'Vendor register' },
       { href: '/access-reviews', label: 'Access reviews' },
+      { href: '/response-proposals', label: 'Response proposals' },
       { href: '/compliance', label: 'Compliance' },
       { href: '/rules', label: 'Rules' },
     ],
@@ -120,6 +121,10 @@ export function vendorHref(id: string): string {
 
 export function accessReviewHref(id: string): string {
   return `/access-reviews/detail?id=${encodeURIComponent(id)}`;
+}
+
+export function responseProposalHref(id: string): string {
+  return `/response-proposals/detail?id=${encodeURIComponent(id)}`;
 }
 
 export function principalHref(path: string, principal: string): string {
