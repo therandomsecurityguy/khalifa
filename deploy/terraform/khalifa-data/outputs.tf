@@ -107,6 +107,7 @@ output "helm_values" {
       riskRegisterTable           = aws_dynamodb_table.risk_register.name
       vendorRegisterTable         = aws_dynamodb_table.vendor_register.name
       accessReviewsTable          = aws_dynamodb_table.access_reviews.name
+      responseProposalsTable      = aws_dynamodb_table.response_proposals.name
       cognitoUserPoolId           = aws_cognito_user_pool.this.id
       cognitoClientId             = aws_cognito_user_pool_client.this.id
       cognitoRegion               = data.aws_region.current.region

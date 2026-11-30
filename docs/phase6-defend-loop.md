@@ -142,8 +142,14 @@ findings **already collected**. A not-yet-collected finding is counted
 deliberately not built; the `findingsInGraph` / `runnableFindings` counters
 decide whether it is needed. 6a-3 shipped the heartbeat + `ingress` coverage
 statements on `/issues`, `/attack-paths/*` and `/ai/shadow` (API and UI), so
-every consuming surface states whether ingress is on. Part 2 (6b-1: response
-proposals in shadow mode) is next.
+every consuming surface states whether ingress is on.
+
+Implementation note (2026-11-30): 6b-1's backend shipped — `/response-proposals`
+with Admin-only single-use approve/deny, mandatory expiry, status history, and
+no execute path at all; the proposals UI lands as its second half. **No
+executor exists or will exist for any action until its own design note is
+merged and the §7 operator decisions (approval model, action appetite, caps,
+alerting) are answered**; until then approvals record intent only and expire.
 
 ## 4. Part 2 — Approval-gated response playbooks
 

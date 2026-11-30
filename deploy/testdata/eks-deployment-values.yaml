@@ -51,6 +51,7 @@ config:
   riskRegisterTable: validation-khalifa-risk-register
   vendorRegisterTable: validation-khalifa-vendor-register
   accessReviewsTable: validation-khalifa-access-reviews
+  responseProposalsTable: validation-khalifa-response-proposals
   cognitoUserPoolId: us-west-2_validation
   cognitoClientId: validationclient
   cognitoRegion: us-west-2
