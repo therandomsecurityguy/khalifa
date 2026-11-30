@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Phase 6 first executor design note
+
+### Added
+
+- **Action design note: deactivate one IAM access key** (`docs/phase6-action-deactivate-iam-access-key.md`, the §4.1(5) hard gate before any executor ships): the exact primitive (`iam:UpdateAccessKey` → `Inactive` on the key named by the proposal's synthetic graph ARN), the claim → live-freshness → mutate → post-verify flow with distinct outcomes (succeeded / failed / succeeded-with-unverified-read, each alerted), fail-closed freshness checks including an assumed-identity account check, the last-active-key guard (refused unless the proposal explicitly opts in), caps (≤5/account/24 h, ≤20/24 h global, concurrency 1, kill switches, dry-run until enabled), the hub IRSA role and member CloudFormation template with exact IAM statements and a dedicated ExternalId, SNS alerting to the operator, manual rollback with a recorded note, and the required test matrix. The defend-loop doc's §7 records the operator decisions given 2026-11-30 (Admin-only single-use approvals, this action first, the caps above, SNS alerting; snippet-PR egress remains open). Rollout slices: 6b-2b verify mode (graph-only, no member IAM), then 6b-2c live execution behind the kill switch.
+
 ## [Unreleased] - Phase 6 response proposals UI (slice 6b-1)
 
 ### Added

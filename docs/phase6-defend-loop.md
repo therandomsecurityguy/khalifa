@@ -279,3 +279,20 @@ approve → execute → verify against a dev account with rollback.
    acceptable for draft PRs?
 6. **Alerting for executions** — which channel receives the "action executed"
    events, and who is paged?
+
+### Answers (given 2026-11-30)
+
+1. **Sources**: Security Hub only for now (GuardDuty is a later ingress
+   decision, independent of executors).
+2. **Approval model**: Admin-only, single-use — as built in 6b-1; a
+   different-person or two-Admin rule can be revisited per action as blast
+   radius grows.
+3. **Action appetite**: the §4.3 shortlist stands, nothing struck;
+   **`deactivate-iam-access-key` is the first action**, with its design note at
+   [`docs/phase6-action-deactivate-iam-access-key.md`](phase6-action-deactivate-iam-access-key.md).
+4. **Caps**: ≤5 executions per account per 24 h, ≤20 per 24 h globally,
+   execution concurrency 1, per-action + global kill switches, dry-run until
+   the operator flips execution on.
+5. **Snippet-PR egress**: still open; it only matters when the
+   `draft-remediation-pr` action gets its own note.
+6. **Alerting**: the existing issues SNS topic; the operator is the page.
