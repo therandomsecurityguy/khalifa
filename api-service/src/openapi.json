@@ -84,6 +84,10 @@
     {
       "name": "Access reviews",
       "description": "Campaigns over IAM users and roles: covered principals, per-principal reviewer decisions while active, and a completion evidence snapshot of the graph state."
+    },
+    {
+      "name": "Response proposals",
+      "description": "Approval-gated remediation proposals (no executor exists; decisions record intent only)."
     }
   ],
   "paths": {
@@ -2621,6 +2625,276 @@
         "responses": {
           "200": {
             "description": "The review with the recorded decision and updated counts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/response-proposals": {
+      "get": {
+        "tags": ["Response proposals"],
+        "operationId": "listResponseProposals",
+        "summary": "Response proposals",
+        "description": "Requires **Viewer**. Approval-gated remediation proposals, newest first (ULIDs are time-sortable); truncation is flagged. Proposals past `expiresAt` read as `expired`.",
+        "responses": {
+          "200": {
+            "description": "Proposals and a truncation flag.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      },
+      "post": {
+        "tags": ["Response proposals"],
+        "operationId": "createResponseProposal",
+        "summary": "Create a response proposal",
+        "description": "Requires **Analyst**. Records a candidate remediation as a row: `action` from the v1 catalogue (`notify-owners`, `draft-remediation-pr`, `deactivate-iam-access-key`, `revoke-role-sessions`, `remove-security-group-ingress`, `apply-s3-public-access-block`), a `target` (`accountId`, `resourceArn`, optional flat `params`), a required `reason`, optional `ruleId`/`issueId`, and `expiresAt` (default 72 h, at most 30 days; expiry is mandatory). **No executor exists**: the row records intent only, and every proposal expires whether or not it was approved.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["action", "target", "reason"],
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "notify-owners",
+                      "draft-remediation-pr",
+                      "deactivate-iam-access-key",
+                      "revoke-role-sessions",
+                      "remove-security-group-ingress",
+                      "apply-s3-public-access-block"
+                    ]
+                  },
+                  "target": {
+                    "type": "object",
+                    "required": ["accountId", "resourceArn"],
+                    "properties": {
+                      "accountId": {
+                        "type": "string",
+                        "description": "12-digit AWS account ID."
+                      },
+                      "resourceArn": {
+                        "type": "string",
+                        "description": "Amazon Resource Name of the target resource."
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": { "type": "string" },
+                        "description": "Flat string map, at most 10 entries."
+                      }
+                    }
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "Why this action is proposed (up to 1000 characters)."
+                  },
+                  "ruleId": {
+                    "type": "string",
+                    "description": "Optional originating rule id (RULE-xxx)."
+                  },
+                  "issueId": {
+                    "type": "string",
+                    "description": "Optional originating issue id."
+                  },
+                  "expiresAt": {
+                    "type": "string",
+                    "description": "ISO timestamp; defaults to 72 hours and must be within 30 days."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The created proposal (status `proposed`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/response-proposals/{id}": {
+      "get": {
+        "tags": ["Response proposals"],
+        "operationId": "getResponseProposal",
+        "summary": "One response proposal",
+        "description": "Requires **Viewer**.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Proposal ULID.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The proposal with its status history.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/response-proposals/{id}/approve": {
+      "post": {
+        "tags": ["Response proposals"],
+        "operationId": "approveResponseProposal",
+        "summary": "Approve a response proposal",
+        "description": "Requires **Admin**. Records the single decision this proposal ever gets (a conditional write makes it single-use): only a `proposed`, unexpired proposal can be approved, with an optional note. The actor comes from the verified token. **Nothing executes** — no executor exists; an approved proposal still expires at `expiresAt`. Already-decided or expired proposals answer 409.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Proposal ULID.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": { "type": "string", "maxLength": 500 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The proposal with status `approved`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/response-proposals/{id}/deny": {
+      "post": {
+        "tags": ["Response proposals"],
+        "operationId": "denyResponseProposal",
+        "summary": "Deny a response proposal",
+        "description": "Requires **Admin**. The same single-use decision as approval, recorded as a denial: only a `proposed`, unexpired proposal can be denied, with an optional note. Nothing executes, then or ever, without a separately reviewed executor.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Proposal ULID.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": { "type": "string", "maxLength": 500 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The proposal with status `denied`.",
             "content": {
               "application/json": {
                 "schema": {

@@ -93,6 +93,7 @@ config:
   riskRegisterTable: ''
   vendorRegisterTable: ''
   accessReviewsTable: ''
+  responseProposalsTable: ''
   cognitoUserPoolId: ''
   cognitoClientId: ''
   cognitoRegion: ''

@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Phase 6 response proposals, backend (slice 6b-1)
+
+### Added
+
+- **Response proposals (shadow mode, backend)**: `GET/POST /response-proposals` and `POST /response-proposals/:id/approve|deny` — Analyst+ records a candidate remediation from the v1 catalogue (`notify-owners`, `draft-remediation-pr`, `deactivate-iam-access-key`, `revoke-role-sessions`, `remove-security-group-ingress`, `apply-s3-public-access-block`) against an exact target (`accountId`, `resourceArn`, bounded flat params), with a required reason, optional `ruleId`/`issueId`, and a **mandatory expiry** (default 72 h, at most 30 days). **Admin only** approves or denies it **exactly once** — a conditional write on status + expiry keys the decision, so concurrent approvers cannot double-decide and already-decided/expired proposals answer 409; Viewer+ reads. Server-generated time-sortable ULIDs are the ids; every transition appends to an immutable-in-practice status history; proposed and approved proposals past expiry read as `expired` without rewriting the row. **No executor exists**: there is no execute endpoint, nothing touches AWS, and the OpenAPI document says so on every operation. Decision fields are unified (`decidedBy`/`decidedAt`/`decisionNote`) so denials record who/when/why exactly like approvals. Terraform adds the `response-proposals` table (PITR, CMK, deletion protection) with `helm_values.config.responseProposalsTable`; chart config/schema/test values updated. UI lands as the next half of 6b-1; executors remain gated on the design doc's §7 operator answers plus a per-action design note.
+
 ## [Unreleased] - Phase 6 ingress coverage statements (slice 6a-3)
 
 ### Added

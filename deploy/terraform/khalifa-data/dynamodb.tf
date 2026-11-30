@@ -369,6 +369,33 @@ resource "aws_dynamodb_table" "access_reviews" {
   tags = merge(var.tags, { Name = "${local.name}-access-reviews" })
 }
 
+# Response proposals (Phase 6 §4.2): approval-gated remediation rows. The API
+# is the only writer; no executor exists yet, and the table is deliberately
+# append-only from the store's perspective (no delete path).
+resource "aws_dynamodb_table" "response_proposals" {
+  name         = "${local.name}-response-proposals"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "id"
+
+  attribute {
+    name = "id"
+    type = "S"
+  }
+
+  deletion_protection_enabled = true
+
+  point_in_time_recovery {
+    enabled = true
+  }
+
+  server_side_encryption {
+    enabled     = true
+    kms_key_arn = aws_kms_key.this.arn
+  }
+
+  tags = merge(var.tags, { Name = "${local.name}-response-proposals" })
+}
+
 # The vendor register: third-party relationships maintained through the API,
 # including the trust-center subprocessor disclosure fields. API-only.
 resource "aws_dynamodb_table" "vendor_register" {

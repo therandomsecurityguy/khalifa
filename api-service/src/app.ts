@@ -33,6 +33,13 @@ import {
   deleteAccessReview,
 } from './routes/access-reviews';
 import {
+  listResponseProposals,
+  createResponseProposal,
+  getResponseProposal,
+  approveResponseProposal,
+  denyResponseProposal,
+} from './routes/response-proposals';
+import {
   getResource,
   searchResources,
   getResourceGraph,
@@ -229,6 +236,12 @@ app.get('/access-reviews/:id', requireViewer, getAccessReview);
 app.put('/access-reviews/:id', requireAnalyst, updateAccessReview);
 app.delete('/access-reviews/:id', requireAnalyst, deleteAccessReview);
 app.post('/access-reviews/:id/decisions', requireAnalyst, recordAccessReviewDecision);
+
+app.get('/response-proposals', requireViewer, listResponseProposals);
+app.post('/response-proposals', requireAnalyst, createResponseProposal);
+app.get('/response-proposals/:id', requireViewer, getResponseProposal);
+app.post('/response-proposals/:id/approve', requireAdmin, approveResponseProposal);
+app.post('/response-proposals/:id/deny', requireAdmin, denyResponseProposal);
 
 app.get('/compliance/frameworks', requireViewer, listFrameworks);
 app.get('/compliance/frameworks/:framework/controls', requireViewer, getFrameworkControls);
