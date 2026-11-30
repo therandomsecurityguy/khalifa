@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { SignJWT, generateKeyPair, exportJWK, type JWK, type KeyLike } from 'jose';
+import { SignJWT, generateKeyPair, exportJWK, type JWK } from 'jose';
 
 const TEST_USER_POOL_ID = 'us-east-1_testpool';
 const TEST_CLIENT_ID = 'test-client-id';
@@ -8,7 +8,9 @@ const TEST_ACCESS_TEAM_DOMAIN = 'example-team.cloudflareaccess.com';
 const TEST_ACCESS_AUD = 'test-access-aud';
 const TEST_ACCESS_ISSUER = `https://${TEST_ACCESS_TEAM_DOMAIN}`;
 
-let testKeyPair: { publicKey: KeyLike; privateKey: KeyLike } | null = null;
+type GeneratedKeyPair = Awaited<ReturnType<typeof generateKeyPair>>;
+
+let testKeyPair: GeneratedKeyPair | null = null;
 let jwk: JWK | null = null;
 
 jest.mock('jose', () => {

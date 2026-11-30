@@ -42,6 +42,12 @@ module.exports = {
       preset: 'ts-jest',
       testEnvironment: 'node',
       testMatch: ['<rootDir>/src/**/*.test.ts'],
+      transform: {
+        '^.+\\.tsx?$': ['ts-jest', { tsconfig: '<rootDir>/tsconfig.json' }],
+        '^.+\\.js$': '<rootDir>/jest-esbuild-transformer.cjs',
+      },
+      // jose v6 is ESM-only; transform it (and only it) to CJS for tests.
+      transformIgnorePatterns: ['node_modules/(?!(jose)/)'],
     },
     {
       displayName: 'collector',
