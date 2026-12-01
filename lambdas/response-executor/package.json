@@ -15,6 +15,9 @@
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.1178.0",
+    "@aws-sdk/client-iam": "^3.1178.0",
+    "@aws-sdk/client-sns": "^3.1178.0",
+    "@aws-sdk/client-sts": "^3.1178.0",
     "@aws-sdk/lib-dynamodb": "^3.1178.0",
     "@khalifa/risk-engine": "*"
   },

@@ -232,6 +232,46 @@ export default function ResponseProposalDetailPage() {
             )}
           </Card>
 
+          {(detail.status === 'executing' || detail.executedAt !== null) && (
+            <Card title="Execution">
+              {detail.status === 'executing' ? (
+                <p className="text-sm text-gray-600">
+                  Executing — the worker claimed this proposal; the outcome will appear here and on
+                  the alert channel. If it stays claimed, the attempt was interrupted; re-propose if
+                  the action is still warranted.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Badge tone={PROPOSAL_STATUS_TONES[detail.status]}>{detail.status}</Badge>
+                    <span className="text-sm text-gray-600">
+                      finished {detail.executedAt ? formatTimestamp(detail.executedAt) : 'unknown'}
+                      {detail.result?.verified === true && ' — post-verified'}
+                      {detail.result?.verified === 'unavailable' &&
+                        ' — executed, verification unavailable (alerted distinctly)'}
+                    </span>
+                  </div>
+                  <dl className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Key status after">
+                      {detail.result?.statusAfter ?? 'unknown'}
+                    </Field>
+                    <Field label="Key status before">{detail.result?.statusBefore ?? '—'}</Field>
+                    {detail.result?.lastUsedAt && (
+                      <Field label="Last used">
+                        {formatTimestamp(detail.result.lastUsedAt)}
+                        {detail.result.lastUsedService ? ` (${detail.result.lastUsedService})` : ''}
+                      </Field>
+                    )}
+                    {detail.result?.reason && <Field label="Reason">{detail.result.reason}</Field>}
+                  </dl>
+                  {detail.rollbackNote && (
+                    <p className="text-xs text-gray-500">Rollback: {detail.rollbackNote}</p>
+                  )}
+                </div>
+              )}
+            </Card>
+          )}
+
           <Card title="Verification">
             {detail.verification === null ? (
               <p className="text-sm text-gray-600">

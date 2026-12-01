@@ -367,29 +367,55 @@ run, and the scheduled rule run remains the floor. Both workers render from
   `collection_parent_ids` are counted with unverified scope (shadow mode does
   not call Organizations).
 
-### Runbook: Response executor (verify mode)
+### Runbook: Response executor
 
-The response executor is Phase 6's first mutating **worker stage** — and in this
-slice (6b-2b) it is deliberately **not mutating at all**: it records graph
-pre-checks on approved `deactivate-iam-access-key` proposals. It renders when
-`responseExecutor.mode` is `verify` (default `off`); execution ships in the
-separately reviewed 6b-2c slice behind its own kill switch.
+The response executor is Phase 6's only mutating worker
+(`docs/phase6-action-deactivate-iam-access-key.md`) and it exists for exactly
+one call: `iam:UpdateAccessKey(Status=Inactive)` on the single key an approved,
+unexpired proposal names. `responseExecutor.mode` selects its behavior —
+`off` (default; no worker rendered), `verify`, or `execute` — and reverting the
+mode (values + rollout restart) is the kill switch.
 
-- What it reads: the `response-proposals` table (approved, unexpired,
-  not-yet-verified `deactivate-iam-access-key` rows) and the graph (key vertex
-  status, owning user, the user's Active-key count).
-- What it writes: `verifiedAt` + `verification { outcome: ready|blocked,
-reasons, source: 'graph', checkedAt }` on the proposal, once
-  (`attribute_not_exists(verifiedAt)`) — visible on the proposal detail page.
-  A blocked verdict means the graph disagrees with the proposal (key missing or
-  not Active, user absent, or last-active-key guard without the explicit
-  `allowLastActiveKey` param); it does not mutate the proposal's status.
-- What it never does: assume member roles, call any AWS mutation, or publish
-  anything. A failed graph read writes nothing and is retried next poll; watch
-  `Proposal verified` / `Response executor poll` in its logs.
-- Honesty: the verdict is a graph pre-check (up to one collection cycle stale)
-  and never authorizes anything — execution re-verifies against live AWS before
-  acting, per `docs/phase6-action-deactivate-iam-access-key.md`.
+**Before execute can run (operator steps, each explicit):**
+
+1. Apply `templates/SecurityGraphResponseExecutorRole.yaml` in every collected
+   account (directly or via StackSet) with `TrustedPrincipalArn` = the hub
+   `response-executor` IRSA role, the `EXECUTOR_EXTERNAL_ID` from Secrets
+   Manager (`<name_prefix>-khalifa/response-executor`; never print it), and the
+   role name matching `responseExecutor.roleName`.
+2. Add `EXECUTOR_EXTERNAL_ID` to the External Secrets sync (a `data` entry
+   whose `remoteRef.key` is that secret) or to the mounted Kubernetes secret;
+   the executor fails closed without it.
+3. Run `verify` for a review window; then flip to `execute`.
+
+**Verify mode** records a pre-check once per proposal (`verifiedAt` +
+`verification { outcome: ready|blocked, reasons, source, checkedAt }`):
+graph-based when no member role is configured, **live** (AssumeRole + the same
+checks execution would run) when `responseExecutor.roleName` and the ExternalId
+are present. A blocked verdict is advisory (graph or live) and never authorizes
+anything; verdicts never gate execution.
+
+**Execute mode**, per approved+unexpired proposal, in order: atomic claim
+(`approved + unexpired → executing`; a lost race skips), AssumeRole + identity
+check (the assumed account must equal the target), live freshness (key exists
+and Active on the named user, key tied to the same user, last-active-key guard
+unless the proposal carries `allowLastActiveKey: 'true'`), the single mutation,
+then post-verification. Outcomes: `succeeded` (post-verified `Inactive`),
+`failed` (any check/mutation failure, with the reason in `result` — the
+approval is consumed; re-propose if still warranted), and the distinct
+`succeeded` + `verified: 'unavailable'` case (mutation acknowledged, verify
+read failed) which is alerted as `executed-unverified`, never rounded to a
+clean success.
+
+**Caps** (per trailing 24 h): ≤5 executions per account, ≤20 globally;
+blocked proposals stay `approved` for later rather than failing. **Alerts**:
+every terminal outcome publishes to the issues SNS topic
+(`outcome: succeeded|failed|executed-unverified`); alert failures are counted
+(`alertFailures`) and logged as errors but never undo an execution. **Rollback**
+is manual: `iam:UpdateAccessKey(..., Status: 'Active')` from the operator's own
+credentials — the proposal's `result` and `rollbackNote` record exactly what to
+re-activate. Watch `Proposal verified` / `Proposal executed` /
+`Response executor poll` in its logs.
 
 ## I. Graph Query Profiling
 

@@ -631,6 +631,7 @@
       "required": [
         "image",
         "mode",
+        "roleName",
         "pollSeconds",
         "replicas",
         "podAnnotations",
@@ -639,7 +640,11 @@
       ],
       "properties": {
         "image": { "$ref": "#/definitions/image" },
-        "mode": { "type": "string", "enum": ["off", "verify"] },
+        "mode": { "type": "string", "enum": ["off", "verify", "execute"] },
+        "roleName": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+=,.@_-]{1,64}$"
+        },
         "pollSeconds": { "type": "integer", "minimum": 1, "maximum": 3600 },
         "replicas": { "type": "integer", "minimum": 1 },
         "podAnnotations": { "$ref": "#/definitions/stringMap" },

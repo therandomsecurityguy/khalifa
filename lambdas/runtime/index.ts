@@ -270,13 +270,20 @@ export function validateRuntime(command: RuntimeCommand, environment: NodeJS.Pro
     required(environment, 'AWS_REGION');
     required(environment, 'RESPONSE_PROPOSALS_TABLE');
     required(environment, 'NEPTUNE_ENDPOINT');
-    // Only verify mode exists in this slice; execute ships in 6b-2c behind its
-    // own review and kill switch.
+    // off | verify | execute; execute additionally requires the member-role
+    // configuration and the alert topic, so a half-configured kill switch
+    // cannot silently run the mutating path or fail to announce it.
     const mode = environment.RESPONSE_EXECUTOR_MODE?.trim() || 'verify';
-    if (mode !== 'off' && mode !== 'verify') {
-      throw new Error(
-        "RESPONSE_EXECUTOR_MODE must be 'off' or 'verify'; execution ships in the reviewed 6b-2c slice"
-      );
+    if (mode !== 'off' && mode !== 'verify' && mode !== 'execute') {
+      throw new Error("RESPONSE_EXECUTOR_MODE must be 'off', 'verify', or 'execute'");
+    }
+    if (environment.EXECUTOR_EXTERNAL_ID && !environment.RESPONSE_EXECUTOR_ROLE_NAME?.trim()) {
+      throw new Error('RESPONSE_EXECUTOR_ROLE_NAME is required when EXECUTOR_EXTERNAL_ID is set');
+    }
+    if (mode === 'execute') {
+      required(environment, 'RESPONSE_EXECUTOR_ROLE_NAME');
+      requiredSecret(environment, 'EXECUTOR_EXTERNAL_ID');
+      required(environment, 'ISSUES_TOPIC_ARN');
     }
     positiveInteger(environment, 'RESPONSE_EXECUTOR_POLL_SECONDS', 30, 3600);
     return;

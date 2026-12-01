@@ -10,7 +10,8 @@ import { DynamoDBDocumentClient, GetCommand, PutCommand, ScanCommand } from '@aw
 // freshness before acting; this module deliberately has no path that touches
 // AWS resources.
 
-export type ResponseProposalStatus = 'proposed' | 'approved' | 'denied' | 'expired';
+export type ResponseProposalStatus =
+  'proposed' | 'approved' | 'denied' | 'expired' | 'executing' | 'succeeded' | 'failed';
 
 // The §4.3 v1 catalogue — the ceiling, not a floor: each action still needs
 // its own design note before any executor for it is built.
@@ -46,6 +47,24 @@ export interface ProposalVerification {
   checkedAt: string;
 }
 
+// The executor's execution record (slice 6b-2c): what was attempted and what
+// the live state was before/after. `verified: 'unavailable'` marks the one
+// ambiguous case — mutation acknowledged, post-verification unreadable.
+export interface ProposalExecutionResult {
+  accountId?: string;
+  resourceArn?: string;
+  accessKeyId?: string;
+  userName?: string;
+  statusBefore?: string;
+  statusAfter?: string;
+  verified?: boolean | 'unavailable';
+  lastUsedAt?: string;
+  lastUsedService?: string;
+  lastUsedRegion?: string;
+  reason?: string;
+  finishedAt?: string;
+}
+
 export interface ResponseProposalRecord {
   id: string;
   action: ResponseAction;
@@ -64,6 +83,10 @@ export interface ResponseProposalRecord {
   /** Executor graph pre-check; null until the verify-mode worker records one. */
   verifiedAt: string | null;
   verification: ProposalVerification | null;
+  /** Set when the executor claimed the proposal for execution. */
+  executedAt: string | null;
+  result: ProposalExecutionResult | null;
+  rollbackNote: string | null;
 }
 
 export interface ResponseProposalFields {
@@ -97,7 +120,15 @@ export const PROPOSAL_ID_PATTERN = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 // Never writable as a property name, in either direction.
 const BLOCKED_PARAM_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-const STATUSES: ResponseProposalStatus[] = ['proposed', 'approved', 'denied', 'expired'];
+const STATUSES: ResponseProposalStatus[] = [
+  'proposed',
+  'approved',
+  'denied',
+  'expired',
+  'executing',
+  'succeeded',
+  'failed',
+];
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 
 /** Encodes a ULID from a millisecond timestamp and 10 random bytes. */
@@ -334,6 +365,36 @@ export function mapResponseProposalRecord(record: Record<string, unknown>): Resp
     statusHistory: history,
     verifiedAt: typeof record.verifiedAt === 'string' ? record.verifiedAt.slice(0, 40) : null,
     verification: mapVerification(record.verification),
+    executedAt: typeof record.executedAt === 'string' ? record.executedAt.slice(0, 40) : null,
+    result: mapExecutionResult(record.result),
+    rollbackNote:
+      typeof record.rollbackNote === 'string' ? record.rollbackNote.slice(0, MAX_NOTE) : null,
+  };
+}
+
+// The executor's execution record, re-validated and bounded on read.
+function mapExecutionResult(raw: unknown): ProposalExecutionResult | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
+  const text = (value: unknown, max: number): string | undefined =>
+    typeof value === 'string' && value.length > 0 ? value.slice(0, max) : undefined;
+  const verified =
+    record.verified === true || record.verified === false || record.verified === 'unavailable'
+      ? record.verified
+      : undefined;
+  return {
+    accountId: text(record.accountId, 12),
+    resourceArn: text(record.resourceArn, MAX_ARN),
+    accessKeyId: text(record.accessKeyId, 128),
+    userName: text(record.userName, 256),
+    statusBefore: text(record.statusBefore, 32),
+    statusAfter: text(record.statusAfter, 32),
+    verified,
+    lastUsedAt: text(record.lastUsedAt, 40),
+    lastUsedService: text(record.lastUsedService, 128),
+    lastUsedRegion: text(record.lastUsedRegion, 32),
+    reason: text(record.reason, MAX_REASON),
+    finishedAt: text(record.finishedAt, 40),
   };
 }
 
@@ -415,6 +476,9 @@ export class ResponseProposalStore {
       statusHistory: [{ status: 'proposed', at: now, by: actor, note: '' }],
       verifiedAt: null,
       verification: null,
+      executedAt: null,
+      result: null,
+      rollbackNote: null,
     };
     await this.docClient.send(
       new PutCommand({

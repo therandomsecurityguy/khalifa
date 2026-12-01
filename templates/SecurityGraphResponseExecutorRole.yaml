@@ -1,0 +1,65 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Khalifa response executor member role: deactivate one IAM access key, nothing else'
+Parameters:
+  TrustedPrincipalArn:
+    Type: String
+    AllowedPattern: '^arn:aws(-[a-z]+)?:iam::[0-9]{12}:role/[A-Za-z0-9+=,.@_/-]+$'
+    Description: 'Exact hub response-executor IRSA role allowed to act in this account'
+  ExternalId:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+    MaxLength: 1224
+  RoleName:
+    Type: String
+    Default: SecurityGraphResponseExecutorRole
+    AllowedPattern: '^[A-Za-z0-9+=,.@_-]{1,64}$'
+Resources:
+  ResponseExecutorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Ref RoleName
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Ref TrustedPrincipalArn
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Path: /
+  # The whole capability of the Phase 6 first executor
+  # (docs/phase6-action-deactivate-iam-access-key.md): read a key's identity
+  # and status, and deactivate exactly one named key. No key creation, no
+  # deletion, no user or policy edits, no other service.
+  ResponseExecutorPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      Description: 'Khalifa response executor policy: deactivate one IAM access key'
+      Roles:
+        - !Ref ResponseExecutorRole
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AccessKeyLastUsed
+            Effect: Allow
+            # This action supports no resource-level restriction (AWS
+            # documents Resource "*"); it is read-only and names no key.
+            Action:
+              - iam:GetAccessKeyLastUsed
+            Resource: '*'
+          - Sid: AccessKeysOfUsers
+            Effect: Allow
+            Action:
+              - iam:ListAccessKeys
+              - iam:UpdateAccessKey
+            Resource: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:user/*'
+Outputs:
+  RoleName:
+    Description: Name of the response executor role the hub assumes
+    Value: !Ref ResponseExecutorRole
+  RoleArn:
+    Description: ARN of the response executor role the hub assumes
+    Value: !GetAtt ResponseExecutorRole.Arn

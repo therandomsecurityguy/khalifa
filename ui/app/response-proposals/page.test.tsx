@@ -41,6 +41,9 @@ function proposal(overrides: Partial<ResponseProposal> = {}): ResponseProposal {
     ],
     verifiedAt: null,
     verification: null,
+    executedAt: null,
+    result: null,
+    rollbackNote: null,
     ...overrides,
   };
 }

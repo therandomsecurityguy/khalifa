@@ -48,6 +48,8 @@ spec:
           env:
             - name: RESPONSE_EXECUTOR_MODE
               value: {{ .Values.responseExecutor.mode | quote }}
+            - name: RESPONSE_EXECUTOR_ROLE_NAME
+              value: {{ .Values.responseExecutor.roleName | quote }}
             - name: RESPONSE_EXECUTOR_POLL_SECONDS
               value: {{ .Values.responseExecutor.pollSeconds | quote }}
           envFrom:
@@ -55,6 +57,8 @@ spec:
                 name: {{ include "khalifa.fullname" . }}-config
             - configMapRef:
                 name: {{ include "khalifa.fullname" . }}-collection
+            {{- include "khalifa.collectionEnvSecrets" . | nindent 12 }}
+            {{- include "khalifa.extraExternalSecretRef" (dict "root" . "component" "responseExecutor" "already" (list (include "khalifa.collectorSecretName" .) (include "khalifa.graphWriterTokenSecretName" .))) | nindent 12 }}
           resources:
             {{- toYaml .Values.responseExecutor.resources | nindent 12 }}
           volumeMounts:

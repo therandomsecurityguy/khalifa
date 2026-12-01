@@ -283,6 +283,35 @@ run "data_plane" {
   }
 
   assert {
+    # The response executor's complete capability is pinned: proposals access,
+    # graph reads, AssumeRole on exactly the member role name, and SNS alerts —
+    # and nothing else.
+    condition = (
+      toset(flatten([
+        for statement in jsondecode(aws_iam_role_policy.response_executor.policy).Statement :
+        flatten([statement.Action])
+        ])) == toset([
+        "dynamodb:GetItem",
+        "dynamodb:UpdateItem",
+        "dynamodb:Scan",
+        "neptune-db:ReadDataViaQuery",
+        "neptune-db:GetEngineStatus",
+        "sts:AssumeRole",
+        "sns:Publish",
+      ]) &&
+      toset(flatten([
+        for statement in jsondecode(aws_iam_role_policy.response_executor.policy).Statement :
+        flatten([statement.Resource]) if statement.Sid == "AssumeMemberExecutor"
+      ])) == toset(["arn:aws:iam::*:role/SecurityGraphResponseExecutorRole"]) &&
+      toset(flatten([
+        for statement in jsondecode(aws_iam_role_policy.response_executor.policy).Statement :
+        flatten([statement.Resource]) if statement.Sid == "ExecutionAlerts"
+      ])) == toset([aws_sns_topic.issues.arn])
+    )
+    error_message = "The response executor policy must contain exactly proposal access, graph reads, the member AssumeRole on the configured role name, and alerts on the issues topic."
+  }
+
+  assert {
     condition = alltrue([
       for policy in [
         aws_iam_role_policy.api,

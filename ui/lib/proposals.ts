@@ -17,6 +17,9 @@ export const PROPOSAL_STATUS_TONES: Record<ResponseProposalStatus, string> = {
   approved: TONES.success,
   denied: TONES.danger,
   expired: TONES.neutral,
+  executing: TONES.accent,
+  succeeded: TONES.success,
+  failed: TONES.danger,
 };
 
 export const RESPONSE_ACTIONS: ResponseAction[] = [

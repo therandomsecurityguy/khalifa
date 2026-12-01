@@ -400,10 +400,16 @@ targetedRerun:
 
 responseExecutor:
   image: ''
-  # off | verify. Verify records graph pre-checks on approved
-  # deactivate-iam-access-key proposals (Verification in the UI) and never
-  # mutates; execution ships in the reviewed slice 6b-2c behind its own switch.
+  # off | verify | execute. Verify records pre-checks on approved
+  # deactivate-iam-access-key proposals and never mutates; execute additionally
+  # claims approved proposals and performs the single reviewed mutation
+  # (docs/phase6-action-deactivate-iam-access-key.md). Ship at verify, review,
+  # then flip to execute; reverting is the kill switch.
   mode: 'off'
+  # Member-role name the hub role assumes in each account (deploy
+  # templates/SecurityGraphResponseExecutorRole.yaml with the same name).
+  # Required for execute; verify uses it for live checks when present.
+  roleName: 'SecurityGraphResponseExecutorRole'
   pollSeconds: 30
   replicas: 1
   podAnnotations: {}

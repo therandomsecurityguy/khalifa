@@ -534,7 +534,8 @@ export type ResponseAction =
   | 'remove-security-group-ingress'
   | 'apply-s3-public-access-block';
 
-export type ResponseProposalStatus = 'proposed' | 'approved' | 'denied' | 'expired';
+export type ResponseProposalStatus =
+  'proposed' | 'approved' | 'denied' | 'expired' | 'executing' | 'succeeded' | 'failed';
 
 export interface ProposalTarget {
   accountId: string;
@@ -558,6 +559,23 @@ export interface ProposalVerification {
   checkedAt: string;
 }
 
+// The executor's execution record: what was attempted and the live state
+// before/after; verified 'unavailable' marks mutation-acknowledged-but-unread.
+export interface ProposalExecutionResult {
+  accountId?: string;
+  resourceArn?: string;
+  accessKeyId?: string;
+  userName?: string;
+  statusBefore?: string;
+  statusAfter?: string;
+  verified?: boolean | 'unavailable';
+  lastUsedAt?: string;
+  lastUsedService?: string;
+  lastUsedRegion?: string;
+  reason?: string;
+  finishedAt?: string;
+}
+
 export interface ResponseProposal {
   id: string;
   action: ResponseAction;
@@ -575,6 +593,9 @@ export interface ResponseProposal {
   statusHistory: ProposalStatusEntry[];
   verifiedAt: string | null;
   verification: ProposalVerification | null;
+  executedAt: string | null;
+  result: ProposalExecutionResult | null;
+  rollbackNote: string | null;
 }
 
 export interface AiAgentDetail {

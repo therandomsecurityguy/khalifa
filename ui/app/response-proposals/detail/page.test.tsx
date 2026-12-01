@@ -10,6 +10,8 @@ import type { ResponseProposal } from '@/types';
 import ResponseProposalDetailPage from './page';
 
 const PROPOSAL_ID = '01JCXW0S5V7M8Q9R0T1Y2Z3A4B';
+const ACCOUNT = '111122223333';
+const KEY_ID = 'AKIAEXAMPLE123456789';
 let mockSearch = `id=${PROPOSAL_ID}`;
 
 jest.mock('next/navigation', () => ({
@@ -48,6 +50,9 @@ function proposal(overrides: Partial<ResponseProposal> = {}): ResponseProposal {
     ],
     verifiedAt: null,
     verification: null,
+    executedAt: null,
+    result: null,
+    rollbackNote: null,
     ...overrides,
   };
 }
@@ -186,5 +191,59 @@ describe('ResponseProposalDetailPage', () => {
 
     expect(await screen.findByText('blocked')).toBeInTheDocument();
     expect(screen.getByText('key status is Inactive, not Active')).toBeInTheDocument();
+  });
+
+  it('shows the executing state while a proposal is claimed', async () => {
+    (getResponseProposal as jest.Mock).mockResolvedValue(proposal({ status: 'executing' }));
+    render(<ResponseProposalDetailPage />);
+
+    expect(await screen.findByText(/Executing —/)).toBeInTheDocument();
+  });
+
+  it('renders a succeeded execution with post-verification and the rollback note', async () => {
+    (getResponseProposal as jest.Mock).mockResolvedValue(
+      proposal({
+        status: 'succeeded',
+        executedAt: '2026-11-30T10:00:00.000Z',
+        result: {
+          accountId: ACCOUNT,
+          accessKeyId: KEY_ID,
+          userName: 'deploy',
+          statusBefore: 'Active',
+          statusAfter: 'Inactive',
+          verified: true,
+          lastUsedAt: '2026-11-20T00:00:00.000Z',
+          lastUsedService: 's3',
+          finishedAt: '2026-11-30T10:00:00.000Z',
+        },
+        rollbackNote: 'Re-activate with iam:UpdateAccessKey Status=Active.',
+      })
+    );
+    render(<ResponseProposalDetailPage />);
+
+    expect(await screen.findAllByText('succeeded')).not.toHaveLength(0);
+    expect(screen.getByText(/post-verified/)).toBeInTheDocument();
+    expect(screen.getByText(/Rollback: Re-activate/)).toBeInTheDocument();
+    expect(screen.getByText('Inactive')).toBeInTheDocument();
+  });
+
+  it('renders a failed execution with its reason', async () => {
+    (getResponseProposal as jest.Mock).mockResolvedValue(
+      proposal({
+        status: 'failed',
+        executedAt: '2026-11-30T10:00:00.000Z',
+        result: {
+          statusAfter: 'Active',
+          verified: false,
+          reason: 'mutation did not take effect',
+          finishedAt: '2026-11-30T10:00:00.000Z',
+        },
+        rollbackNote: '',
+      })
+    );
+    render(<ResponseProposalDetailPage />);
+
+    expect(await screen.findAllByText('failed')).not.toHaveLength(0);
+    expect(screen.getByText('mutation did not take effect')).toBeInTheDocument();
   });
 });
