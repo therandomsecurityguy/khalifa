@@ -13,6 +13,7 @@ import type {
   IntegrationsStatus,
   JobOutput,
   Issue,
+  IssueComment,
   IssueDetail,
   IssueLifecycleResponse,
   LeastPrivilegeFinding,
@@ -286,6 +287,29 @@ export function reopenIssue(
   options: RequestOptions = {}
 ): Promise<IssueLifecycleResponse> {
   return request(`/issues/${encodeURIComponent(id)}/reopen`, options, { method: 'POST' });
+}
+
+export function addIssueComment(
+  id: string,
+  body: string,
+  options: RequestOptions = {}
+): Promise<IssueComment> {
+  return request<{ comment: IssueComment }>(`/issues/${encodeURIComponent(id)}/comments`, options, {
+    method: 'POST',
+    body: JSON.stringify({ body }),
+  }).then((response) => response.comment);
+}
+
+export function assignIssue(
+  id: string,
+  assignee: string | null,
+  options: RequestOptions = {}
+): Promise<string | null> {
+  return request<{ id: string; assignee: string | null }>(
+    `/issues/${encodeURIComponent(id)}/assignee`,
+    options,
+    { method: 'PUT', body: JSON.stringify({ assignee }) }
+  ).then((response) => response.assignee);
 }
 
 const SEVERITIES: Severity[] = ['critical', 'high', 'medium', 'low'];

@@ -8,6 +8,8 @@ import {
   getIssueStats,
   getIssueSummary,
   getIssueSchedule,
+  addIssueComment,
+  assignIssue,
 } from './routes/issues';
 import { listAccounts, searchAttackPaths, simulateAttackPaths } from './routes/attack-paths';
 import { listAttackScenarios, runAttackScenario } from './routes/attack-scenarios';
@@ -170,6 +172,8 @@ app.get('/issues/stats', requireViewer, expensiveRateLimiter, getIssueStats);
 app.get('/issues/summary', requireViewer, getIssueSummary);
 app.get('/issues/schedule', requireViewer, getIssueSchedule);
 app.get('/issues/:id', requireViewer, getIssue);
+app.post('/issues/:id/comments', requireAnalyst, addIssueComment);
+app.put('/issues/:id/assignee', requireAnalyst, assignIssue);
 
 app.get('/attack-paths/search', requireViewer, expensiveRateLimiter, searchAttackPaths);
 app.get('/attack-paths/simulate', requireViewer, expensiveRateLimiter, simulateAttackPaths);

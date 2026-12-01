@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { Fragment, useId, useState, type ReactNode } from 'react';
 import { useParams } from 'next/navigation';
 import {
+  addIssueComment,
+  assignIssue,
   getAccounts,
   getIssue,
   getPathSimulation,
@@ -355,6 +357,149 @@ const DATE_ONLY = new Intl.DateTimeFormat('en-US', {
   year: 'numeric',
 });
 
+function CaseManagement({
+  issue,
+  canManage,
+  onChanged,
+}: {
+  issue: IssueDetail;
+  canManage: boolean;
+  onChanged: () => void;
+}) {
+  const [owner, setOwner] = useState(issue.assignee?.email ?? '');
+  const [draft, setDraft] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
+  const assign = useAsyncAction(async (value: string | null) => {
+    setNotice(null);
+    await assignIssue(issue.id, value);
+    setOwner(value ?? '');
+    setNotice(value === null ? 'Owner cleared.' : `Assigned to ${value}.`);
+    onChanged();
+  });
+  const comment = useAsyncAction(async () => {
+    setNotice(null);
+    await addIssueComment(issue.id, draft.trim());
+    setDraft('');
+    setNotice('Comment added.');
+    onChanged();
+  });
+  const comments = issue.comments ?? [];
+
+  return (
+    <Card title="Case">
+      <dl>
+        <p className="text-sm font-semibold text-gray-900">
+          Owner:{' '}
+          <span className="font-normal">
+            {issue.assignee ? issue.assignee.email : 'Unassigned'}
+          </span>
+        </p>
+        {issue.assignee && (
+          <p className="mt-0.5 text-xs text-gray-500">
+            Assigned by {issue.assignee.assignedBy} · {formatTime(issue.assignee.assignedAt)}
+          </p>
+        )}
+      </dl>
+      {canManage && (
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <div>
+            <label
+              htmlFor="issue-owner"
+              className="block text-xs font-medium uppercase tracking-wide text-gray-500"
+            >
+              Assign owner
+            </label>
+            <input
+              id="issue-owner"
+              className="mt-1 block w-72 rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-sm text-gray-900 shadow-xs focus:border-indigo-500 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20"
+              maxLength={320}
+              placeholder="owner@example.com"
+              value={owner}
+              onChange={(event) => setOwner(event.target.value)}
+            />
+          </div>
+          <button
+            type="button"
+            className={SECONDARY_BUTTON}
+            disabled={assign.pending || !owner.trim()}
+            onClick={() => void assign.run(owner.trim())}
+          >
+            {assign.pending && <Spinner />}
+            {assign.pending ? 'Assigning…' : 'Assign'}
+          </button>
+          {issue.assignee && (
+            <button
+              type="button"
+              className={SECONDARY_BUTTON}
+              disabled={assign.pending}
+              onClick={() => void assign.run(null)}
+            >
+              Clear
+            </button>
+          )}
+        </div>
+      )}
+      {assign.error !== undefined && <ErrorState error={assign.error} />}
+
+      <div className="mt-5 border-t border-gray-200 pt-4">
+        <p className="text-sm font-semibold text-gray-900">
+          Comments ({comments.length})
+          {comments.length >= 50 && (
+            <span className="ml-2 text-xs font-normal text-gray-500">newest 50 kept</span>
+          )}
+        </p>
+        {comments.length === 0 ? (
+          <p className="mt-1 text-sm text-gray-500">
+            {canManage ? 'No comments yet — add the first below.' : 'No comments yet.'}
+          </p>
+        ) : (
+          <ul className="mt-3 space-y-3">
+            {comments.map((entry) => (
+              <li key={entry.id} className="text-sm">
+                <div className="text-xs text-gray-500">
+                  {entry.author} · {formatTime(entry.at)}
+                </div>
+                <p className="whitespace-pre-wrap text-gray-800">{entry.body}</p>
+              </li>
+            ))}
+          </ul>
+        )}
+        {canManage && (
+          <div className="mt-3">
+            <label htmlFor="issue-comment" className="block text-xs font-medium text-gray-700">
+              Add a comment
+            </label>
+            <textarea
+              id="issue-comment"
+              rows={3}
+              maxLength={2000}
+              placeholder="Investigation notes, owner handoff, decision rationale"
+              className="mt-1 block w-full resize-y rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-sm text-gray-900 shadow-xs focus:border-indigo-500 focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+            {comment.error !== undefined && <ErrorState error={comment.error} />}
+            <button
+              type="button"
+              className={`${SECONDARY_BUTTON} mt-2`}
+              disabled={comment.pending || !draft.trim()}
+              onClick={() => void comment.run()}
+            >
+              {comment.pending && <Spinner />}
+              {comment.pending ? 'Posting…' : 'Post comment'}
+            </button>
+          </div>
+        )}
+      </div>
+      {notice && (
+        <StatusMessage tone="success" className="mt-3">
+          {notice}
+        </StatusMessage>
+      )}
+    </Card>
+  );
+}
+
 function SuppressForm({
   reason,
   days,
@@ -673,6 +818,8 @@ export default function IssueDetailPage() {
 
           <div className="space-y-6">
             <StatusDetails issue={detail} />
+
+            <CaseManagement issue={detail} canManage={canManage} onChanged={() => issue.reload()} />
 
             <ThreatIntelMatches detail={detail} />
             <AttackTechniquesCard detail={detail} />

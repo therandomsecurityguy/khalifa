@@ -91,6 +91,24 @@ export interface Issue {
   resolvedReason?: string;
   suppression?: Suppression;
   statusHistory?: StatusChange[];
+  /** Case-management owner; survives rule re-runs (the runner never writes it). */
+  assignee?: IssueAssignee;
+  /** Append-only case-management thread, newest COMMENTS_LIMIT entries kept. */
+  comments?: IssueComment[];
+}
+
+export interface IssueAssignee {
+  /** Free-form owner identity, typically an email. */
+  email: string;
+  assignedBy: string;
+  assignedAt: string;
+}
+
+export interface IssueComment {
+  id: string;
+  author: string;
+  at: string;
+  body: string;
 }
 
 export interface RuleExecutionResult {

@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Issue case management
+
+### Added
+
+- **Issue assignee and comments** (roadmap §4.3): issues now carry a case-management owner and an append-only comment thread, both written through targeted repository updates so rule re-runs never clobber them. `PUT /issues/:id/assignee` (Analyst+) sets a free-form owner (typically an email; the assigning actor and time are recorded) or clears it with `null`; resolved issues refuse the write (409). `POST /issues/:id/comments` (Analyst+) appends a comment (1–2000 characters, actor from the verified token); the thread keeps its newest 50 entries via a guarded read-modify-write that retries once, so two simultaneous commenters do not lose an entry (a losing second attempt answers 409). Stored values are re-validated on read and malformed ones dropped. The issue detail page renders an Ownership block (assign/clear for Analyst+) and the comment thread with a post form; Viewers see the case state without controls. Both operations are in the OpenAPI document.
+
 ## [Unreleased] - CloudFront coverage
 
 ### Added
