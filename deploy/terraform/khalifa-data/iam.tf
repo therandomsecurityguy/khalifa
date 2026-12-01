@@ -86,8 +86,12 @@ locals {
         "ec2:GetEbsEncryptionByDefault",
         "ecr:DescribeRepositories",
         "ecr:ListImages",
+        "eks:DescribeAddon",
         "eks:DescribeCluster",
+        "eks:DescribeNodegroup",
+        "eks:ListAddons",
         "eks:ListClusters",
+        "eks:ListNodegroups",
         "elasticloadbalancing:DescribeLoadBalancers",
         "tag:GetResources",
       ]

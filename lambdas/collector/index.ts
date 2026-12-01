@@ -48,7 +48,7 @@ import {
   GetKeyRotationStatusCommand,
 } from '@aws-sdk/client-kms';
 import { RDSClient, DescribeDBInstancesCommand } from '@aws-sdk/client-rds';
-import { EKSClient, ListClustersCommand, DescribeClusterCommand } from '@aws-sdk/client-eks';
+import { EKSClient } from '@aws-sdk/client-eks';
 import {
   CloudTrailClient,
   DescribeTrailsCommand,
@@ -137,6 +137,7 @@ import { collectContainerImages } from './src/containers';
 import { collectCrossAccountTrust, extractTrustedAiServices } from './src/cross-account';
 import { collectSageMaker } from './src/sagemaker';
 import { collectCloudFront } from './src/cloudfront';
+import { collectEks } from './src/eks';
 import { collectIamAccessKeys, collectIamCredentialReport } from './src/iam-posture';
 import { secretAgeProperties } from './src/secret-ages';
 import { instanceRoleEdges, listInstanceProfileRoles } from './src/instance-profiles';
@@ -625,7 +626,7 @@ export const collect = async (
     },
     { service: 'kms', enabled: true, run: () => collectKms(kmsClient, accountId) },
     { service: 'rds', enabled: true, run: () => collectRds(rdsClient, accountId, region) },
-    { service: 'eks', enabled: true, run: () => collectEks(eksClient, accountId, region) },
+    { service: 'eks', enabled: true, run: () => collectEks(eksClient, accountId) },
     {
       service: 'cloudtrail',
       enabled: true,
@@ -1913,52 +1914,6 @@ async function collectRds(client: RDSClient, accountId: string, region: string) 
       },
     });
     edges.push({ from: `arn:aws:iam::${accountId}:root`, to: dbArn, label: 'OWNS' });
-  }
-
-  return { nodes, edges };
-}
-
-async function collectEks(client: EKSClient, accountId: string, _region: string) {
-  const nodes: GraphNode[] = [];
-  const edges: GraphEdge[] = [];
-
-  const clusters = await collectPaginated(
-    (token) => client.send(new ListClustersCommand({ nextToken: token })),
-    (page) => page.clusters,
-    (page) => page.nextToken
-  );
-  for (const name of clusters) {
-    try {
-      const c = await client.send(new DescribeClusterCommand({ name }));
-      if (c.cluster) {
-        const region = c.cluster.arn?.split(':')[3] || 'us-east-1';
-        const clusterArn = `arn:aws:eks:${region}:${accountId}:cluster/${c.cluster.name}`;
-        const vpcConfig = c.cluster.resourcesVpcConfig;
-        const publicCidrs = vpcConfig?.publicAccessCidrs || [];
-        const worldOpen =
-          vpcConfig?.endpointPublicAccess === true &&
-          (publicCidrs.length === 0 || publicCidrs.includes('0.0.0.0/0'));
-        nodes.push({
-          id: clusterArn,
-          label: 'EksCluster',
-          properties: {
-            id: c.cluster.name,
-            arn: clusterArn,
-            account_id: accountId,
-            name: c.cluster.name,
-            version: c.cluster.version,
-            endpoint_public_access: vpcConfig?.endpointPublicAccess === true,
-            endpoint_private_access: vpcConfig?.endpointPrivateAccess === true,
-            public_access_cidrs: publicCidrs,
-            endpoint_world_open: worldOpen,
-            vpc_id: vpcConfig?.vpcId,
-          },
-        });
-        edges.push({ from: `arn:aws:iam::${accountId}:root`, to: clusterArn, label: 'OWNS' });
-      }
-    } catch (e) {
-      throw collectionFailure('AWS resource collection', e);
-    }
   }
 
   return { nodes, edges };

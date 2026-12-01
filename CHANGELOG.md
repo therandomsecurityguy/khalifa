@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - KSPM-lite for EKS
+
+### Added
+
+- **EKS cluster depth** (roadmap §4.4): the `eks` stage (now `lambdas/collector/src/eks.ts`, with tests) reads beyond the cluster endpoint facts — **control-plane logging** (`logging_types_enabled`), **envelope encryption** (`envelope_encryption_enabled` + KMS key ARNs), the cluster **OIDC provider ARN** (the exact value IRSA role trusts name: roles already carry `TRUSTS` edges with `principal_type: 'Federated'`, so IRSA joins need no new edge), platform version and status, and every **addon** (`EksAddon` vertices: version, status, publisher, health issues; `HAS_ADDON` edges) and **managed node group** (`EksNodeGroup`: AMI and capacity type, instance types, release version, scaling bounds, `node_role_arn`, health; `HAS_NODE_GROUP` edges). Children or clusters deleted mid-collection are skipped; unexpected read errors fail the stage as coverage, never a hollow success. The member role template and the hub's home-collection statements gain exactly `eks:ListAddons`, `eks:DescribeAddon`, `eks:ListNodegroups`, `eks:DescribeNodegroup` (pin-tested); re-deploy the collector role/StackSet so member accounts grant them.
+
 ## [Unreleased] - Issue case management
 
 ### Added

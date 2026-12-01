@@ -43,6 +43,12 @@ describe('organization collection infrastructure', () => {
     // to distribution ARNs. Also granted to the hub in khalifa-data/iam.tf.
     expect(roleTemplate).toContain('cloudfront:ListDistributions');
     expect(roleTemplate).toContain('cloudfront:GetDistributionConfig');
+    // KSPM-lite for EKS: cluster children (addons, managed node groups) and
+    // the cluster describe that carries logging/encryption/OIDC facts.
+    expect(roleTemplate).toContain('eks:DescribeAddon');
+    expect(roleTemplate).toContain('eks:DescribeNodegroup');
+    expect(roleTemplate).toContain('eks:ListAddons');
+    expect(roleTemplate).toContain('eks:ListNodegroups');
     // V3: the read permissions CIS 1.6, 1.19, 2.1.1, 2.2.1, 2.4.1, section 4 and
     // KH-2.6 need. Each is also granted to the hub in khalifa-data/iam.tf.
     for (const action of [
