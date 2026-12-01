@@ -55,6 +55,7 @@ import {
   GetEventSelectorsCommand,
   GetTrailStatusCommand,
 } from '@aws-sdk/client-cloudtrail';
+import { CloudFrontClient } from '@aws-sdk/client-cloudfront';
 import {
   ConfigServiceClient,
   DescribeConfigurationRecordersCommand,
@@ -135,6 +136,7 @@ import { collectAgentCoreRuntimes, collectBedrock } from './src/ai';
 import { collectContainerImages } from './src/containers';
 import { collectCrossAccountTrust, extractTrustedAiServices } from './src/cross-account';
 import { collectSageMaker } from './src/sagemaker';
+import { collectCloudFront } from './src/cloudfront';
 import { collectIamAccessKeys, collectIamCredentialReport } from './src/iam-posture';
 import { secretAgeProperties } from './src/secret-ages';
 import { instanceRoleEdges, listInstanceProfileRoles } from './src/instance-profiles';
@@ -398,6 +400,12 @@ function createClients(region: string, credentials?: ClientCredentials) {
     rdsClient: new RDSClient({ ...baseConfig, ...credConfig }),
     eksClient: new EKSClient({ ...baseConfig, ...credConfig }),
     cloudTrailClient: new CloudTrailClient({ ...baseConfig, ...credConfig }),
+    // CloudFront is a global service signed in us-east-1, like the API expects.
+    cloudFrontClient: new CloudFrontClient({
+      ...baseConfig,
+      ...credConfig,
+      region: 'us-east-1',
+    }),
     configClient: new ConfigServiceClient({ ...baseConfig, ...credConfig }),
     accessAnalyzerClient: new AccessAnalyzerClient({ ...baseConfig, ...credConfig }),
     guardDutyClient: new GuardDutyClient({ ...baseConfig, ...credConfig }),
@@ -499,6 +507,7 @@ export const collect = async (
     rdsClient,
     eksClient,
     cloudTrailClient,
+    cloudFrontClient,
     configClient,
     accessAnalyzerClient,
     guardDutyClient,
@@ -718,6 +727,11 @@ export const collect = async (
       service: 'sagemaker',
       enabled: true,
       run: () => collectSageMaker(sageMakerClient, accountId, region),
+    },
+    {
+      service: 'cloudfront',
+      enabled: collectGlobal,
+      run: () => collectCloudFront(cloudFrontClient, accountId, resourceConcurrency),
     },
     {
       service: 'cross-account-trust',

@@ -238,6 +238,19 @@ locals {
       Action   = ["dynamodb:BatchGetItem", "dynamodb:DescribeTable", "dynamodb:GetItem"]
       Resource = [aws_dynamodb_table.traffic_observations.arn]
     },
+    {
+      # CloudFront collection (same actions as the member template).
+      Sid      = "CloudFrontList"
+      Effect   = "Allow"
+      Action   = ["cloudfront:ListDistributions"]
+      Resource = ["*"]
+    },
+    {
+      Sid      = "CloudFrontConfigRead"
+      Effect   = "Allow"
+      Action   = ["cloudfront:GetDistributionConfig"]
+      Resource = ["arn:aws:cloudfront::${data.aws_caller_identity.current.account_id}:distribution/*"]
+    },
   ]
 }
 

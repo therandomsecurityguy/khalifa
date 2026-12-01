@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - CloudFront coverage
+
+### Added
+
+- **CloudFront collection** (roadmap §4.5, "completes the exposure story"): a new global collector stage (`cloudfront`) reads distributions read-only (`cloudfront:ListDistributions` + per-distribution `cloudfront:GetDistributionConfig`, `GetDistributionConfig` scoped to distribution ARNs) and writes `CloudFrontDistribution` vertices — status/enabled, domain and aliases, origin domains, **OAC/OAI ids**, **WAF web ACL attachment**, TLS minimum, logging bucket, price class — with `OWNS` edges from the account root and per-stage coverage in `/data-sources`. Enabled distributions are exposure-flagged (`is_internet_facing` → `is_internet_exposed`), so they appear in exposed inventory and findings can attach to them (the Security Hub/Inspector post-passes see the new vertices). **Origin relationships stay properties, not edges, on purpose**: an S3 origin behind OAC/OAI leaves the bucket private, and a traversable distribution→bucket edge would claim exposure the bucket does not have — an OAC-aware edge or rule can consume the properties later, under its own review. The member `SecurityGraphCollectorRole` template and the hub's home-collection statements gain exactly the two read actions (re-deploy the role/StackSet for member accounts); the template test pins them.
+
 ## [Unreleased] - Phase 6 response execution (slice 6b-2c)
 
 ### Added
