@@ -81,6 +81,9 @@ export function applyExposureToNodes(
     'OpenSearchDomain',
     'ApiGateway',
     'LoadBalancer',
+    // An enabled distribution serves its cloudfront.net domain to anyone; the
+    // stage sets is_internet_facing from the distribution's own Enabled flag.
+    'CloudFrontDistribution',
   ]);
 
   // Written as true or false every run so a fixed resource stops showing as

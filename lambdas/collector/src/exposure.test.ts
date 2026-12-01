@@ -94,6 +94,21 @@ describe('applyExposureToNodes', () => {
     expect(result[1].properties.is_internet_exposed).toBe(false);
   });
 
+  it('exposes an enabled CloudFront distribution and marks a disabled one unexposed', () => {
+    const nodes: GraphNode[] = [
+      node('CloudFrontDistribution', { id: 'E1', is_internet_facing: true }),
+      node('CloudFrontDistribution', { id: 'E2', is_internet_facing: false }),
+    ];
+    const ctx = {
+      publicSubnetIds: new Set<string>(),
+      subnetVpcIds: new Map<string, string>(),
+      vpcHasIgw: new Map<string, boolean>(),
+    };
+    const result = applyExposureToNodes(nodes, ctx, true);
+    expect(result[0].properties.is_internet_exposed).toBe(true);
+    expect(result[1].properties.is_internet_exposed).toBe(false);
+  });
+
   it('keeps the last value for a Lambda whose exposure could not be read', () => {
     const nodes: GraphNode[] = [
       node('LambdaFunction', { id: 'fn-1', lambda_exposure_restricted: true }),
