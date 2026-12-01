@@ -57,6 +57,9 @@ const proposal: ResponseProposalRecord = {
   ],
   verifiedAt: null,
   verification: null,
+  executedAt: null,
+  result: null,
+  rollbackNote: null,
 };
 
 const validBody = () => ({
@@ -253,6 +256,35 @@ describe('mapResponseProposalRecord', () => {
     expect(
       mapResponseProposalRecord({ id: proposal.id, verification: 'nope' }).verification
     ).toBeNull();
+  });
+
+  it('surfaces a bounded execution result and rollback note', () => {
+    const mapped = mapResponseProposalRecord({
+      id: proposal.id,
+      status: 'succeeded',
+      executedAt: '2026-11-30T10:00:00.000Z',
+      result: {
+        accountId: ACCOUNT,
+        resourceArn: ARN,
+        accessKeyId: 'AKIAEXAMPLE',
+        userName: 'deploy',
+        statusBefore: 'Active',
+        statusAfter: 'Inactive',
+        verified: true,
+        lastUsedAt: '2026-11-20T00:00:00.000Z',
+        reason: 'x'.repeat(2_000),
+      },
+      rollbackNote: 'Re-activate with iam:UpdateAccessKey Status=Active',
+    });
+    expect(mapped.status).toBe('succeeded');
+    expect(mapped.executedAt).toBe('2026-11-30T10:00:00.000Z');
+    expect(mapped.result).toMatchObject({ verified: true, statusAfter: 'Inactive' });
+    expect(mapped.result?.reason).toHaveLength(1_000);
+    expect(mapped.rollbackNote).toContain('Re-activate');
+
+    expect(mapResponseProposalRecord({ id: proposal.id, result: 'nope' }).result).toBeNull();
+    const odd = mapResponseProposalRecord({ id: proposal.id, result: { verified: 'maybe' } });
+    expect(odd.result?.verified).toBeUndefined();
   });
 });
 

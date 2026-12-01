@@ -68,6 +68,11 @@ output "runtime_secret_name" {
   value       = aws_secretsmanager_secret.runtime.name
 }
 
+output "response_executor_secret_name" {
+  description = "Secrets Manager name of the response executor ExternalId secret (EXECUTOR_EXTERNAL_ID), for External Secrets remoteRef keys."
+  value       = aws_secretsmanager_secret.response_executor.name
+}
+
 output "neptune_secret_arn" {
   value = aws_secretsmanager_secret.neptune.arn
 }

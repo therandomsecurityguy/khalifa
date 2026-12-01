@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Phase 6 response execution (slice 6b-2c)
+
+### Added
+
+- **Response execution** (`responseExecutor.mode: execute`, off by default): the reviewed first executor — `iam:UpdateAccessKey(Status='Inactive')` on the single key an approved, unexpired `deactivate-iam-access-key` proposal names (`docs/phase6-action-deactivate-iam-access-key.md`). Per proposal: atomic claim (`approved + unexpired → executing`, single-use under races), AssumeRole of the member executor role with the dedicated ExternalId plus a `GetCallerIdentity` account check (fail closed on any mismatch), **live** freshness (key exists and is Active on the named user, the key id is tied to the same user, last-active-key guard unless the proposal carries `allowLastActiveKey: 'true'`), the one mutation, then post-verification. Outcomes: `succeeded` (post-verified), `failed` (reason in `result`; the approval is consumed — re-propose if still warranted), and the distinct `succeeded` + `verified: 'unavailable'` case (mutation acknowledged, verify read failed) alerted as `executed-unverified`. Caps per trailing 24 h: ≤5 executions per account, ≤20 globally (blocked proposals stay `approved`); concurrency 1. Every terminal outcome records `executedAt`/`result`/`rollbackNote` (manual rollback is one `UpdateAccessKey Status=Active` call) and publishes to the issues SNS topic; alert failures are counted and logged, never silencing an outcome. Verify mode now records **live** verdicts when the member role is configured (graph fallback otherwise). New member template `templates/SecurityGraphResponseExecutorRole.yaml` (exactly `iam:GetAccessKeyLastUsed`, `iam:ListAccessKeys`, `iam:UpdateAccessKey` on `user/*`, trusted via the dedicated ExternalId), the hub role gains `sts:AssumeRole` on the fixed member role name and `sns:Publish` (its complete action union is pin-tested in the module tests), and the data module creates the `<name_prefix>-khalifa/response-executor` secret (`EXECUTOR_EXTERNAL_ID`); chart values/schema/template and OPERATIONAL runbook cover the enablement sequence (member template → ESO entry → verify window → execute).
+
 ## [Unreleased] - Phase 6 response executor, verify mode (slice 6b-2b)
 
 ### Added

@@ -110,6 +110,17 @@ alerting. 6b-2c remains the slice that adds live freshness, the mutation,
 caps, SNS alerting, and the member-role template — behind the same worker's
 `execute` mode.
 
+Implementation note (2026-11-30, 6b-2c): the execution half shipped — atomic
+single-use claims, AssumeRole + identity check, live freshness, the mutation,
+post-verification, caps (≤5/account/24 h, ≤20 global), SNS alerts on every
+terminal outcome, the member template, the dedicated
+`<name_prefix>-khalifa/response-executor` ExternalId secret, and the
+`verify` → `execute` kill switch. Verify mode now uses **live** checks when the
+member role is configured. Enabling execute remains an operator sequence: deploy
+the member role per account (explicit IAM confirmation at apply), add
+`EXECUTOR_EXTERNAL_ID` to the mounted secret, run the verify review window,
+then flip the mode. Defaults: off.
+
 ## 5. Caps and blast radius
 
 - **≤5 executions per account per trailing 24 h** and **≤20 globally per

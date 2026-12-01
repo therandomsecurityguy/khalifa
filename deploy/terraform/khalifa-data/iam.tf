@@ -815,13 +815,15 @@ resource "aws_iam_role_policy" "response_executor" {
   role = aws_iam_role.workloads["response-executor"].id
   policy = jsonencode({
     Version = "2012-10-17"
-    # Verify mode (slice 6b-2b) only: proposal reads and verdict writes plus
-    # graph reads. The member-account AssumeRole, SNS publish, and iam:*
-    # grants arrive with execution (6b-2c), each an explicit operator
-    # confirmation at apply (AGENTS.md §1.1); this role cannot mutate anything.
+    # The Phase 6 response executor (docs/phase6-action-deactivate-iam-access-key.md):
+    # proposal reads/claims/verdicts, graph reads for pre-checks, AssumeRole on
+    # exactly the member executor role name, and SNS alerts on every terminal
+    # outcome. The only AWS mutation is in the member role (iam:UpdateAccessKey
+    # on user/*); this hub role cannot mutate anything itself. Operator
+    # confirmation at apply per AGENTS.md §1.1.
     Statement = [
       {
-        Sid    = "ProposalsVerify"
+        Sid    = "ProposalsReadWrite"
         Effect = "Allow"
         Action = [
           "dynamodb:GetItem",
@@ -838,6 +840,20 @@ resource "aws_iam_role_policy" "response_executor" {
           "neptune-db:GetEngineStatus",
         ]
         Resource = [local.neptune_resource_arn]
+      },
+      {
+        # The exact member role name is the scope; the ExternalId and the
+        # post-assume identity check make any wrong target fail closed.
+        Sid      = "AssumeMemberExecutor"
+        Effect   = "Allow"
+        Action   = ["sts:AssumeRole"]
+        Resource = ["arn:aws:iam::*:role/${var.response_executor_role_name}"]
+      },
+      {
+        Sid      = "ExecutionAlerts"
+        Effect   = "Allow"
+        Action   = ["sns:Publish"]
+        Resource = [aws_sns_topic.issues.arn]
       },
     ]
   })

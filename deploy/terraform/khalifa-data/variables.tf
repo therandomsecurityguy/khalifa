@@ -339,6 +339,17 @@ variable "neptune_max_capacity" {
   default     = 32
 }
 
+variable "response_executor_role_name" {
+  description = "Role name of the response executor member role (templates/SecurityGraphResponseExecutorRole.yaml) the hub role may assume in each account. Only used by execute mode of the response executor; the member-role template must be deployed before execution is enabled."
+  type        = string
+  default     = "SecurityGraphResponseExecutorRole"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9+=,.@_-]{1,64}$", var.response_executor_role_name))
+    error_message = "response_executor_role_name must be a valid IAM role name (1-64 characters)."
+  }
+}
+
 variable "detection_ingress_event_rule_arns" {
   description = "EventBridge rule ARNs allowed to send detection findings (Security Hub) into the ingress queue. Empty keeps the queue fail-closed: no source can send until the operator names the exact rules (docs/phase6-defend-loop.md §3)."
   type        = list(string)

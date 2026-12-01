@@ -192,9 +192,39 @@ describe('Kubernetes runtime', () => {
     expect(() =>
       validateRuntime('response-executor', {
         ...responseExecutorEnvironment,
+        RESPONSE_EXECUTOR_MODE: 'bogus',
+      })
+    ).toThrow("RESPONSE_EXECUTOR_MODE must be 'off', 'verify', or 'execute'");
+    expect(() =>
+      validateRuntime('response-executor', {
+        ...responseExecutorEnvironment,
         RESPONSE_EXECUTOR_MODE: 'execute',
       })
-    ).toThrow('execution ships in the reviewed 6b-2c slice');
+    ).toThrow('RESPONSE_EXECUTOR_ROLE_NAME is required');
+    expect(() =>
+      validateRuntime('response-executor', {
+        ...responseExecutorEnvironment,
+        RESPONSE_EXECUTOR_MODE: 'execute',
+        RESPONSE_EXECUTOR_ROLE_NAME: 'SecurityGraphResponseExecutorRole',
+      })
+    ).toThrow('EXECUTOR_EXTERNAL_ID is required');
+    expect(() =>
+      validateRuntime('response-executor', {
+        ...responseExecutorEnvironment,
+        RESPONSE_EXECUTOR_MODE: 'execute',
+        RESPONSE_EXECUTOR_ROLE_NAME: 'SecurityGraphResponseExecutorRole',
+        EXECUTOR_EXTERNAL_ID: 'executor-external-id-0123456789',
+      })
+    ).toThrow('ISSUES_TOPIC_ARN is required');
+    expect(() =>
+      validateRuntime('response-executor', {
+        ...responseExecutorEnvironment,
+        RESPONSE_EXECUTOR_MODE: 'execute',
+        RESPONSE_EXECUTOR_ROLE_NAME: 'SecurityGraphResponseExecutorRole',
+        EXECUTOR_EXTERNAL_ID: 'executor-external-id-0123456789',
+        ISSUES_TOPIC_ARN: 'arn:aws:sns:us-west-2:111122223333:khalifa-issues',
+      })
+    ).not.toThrow();
     expect(() =>
       validateRuntime('response-executor', {
         ...responseExecutorEnvironment,
