@@ -608,6 +608,129 @@
         }
       }
     },
+    "/issues/{id}/comments": {
+      "post": {
+        "tags": ["Issues"],
+        "operationId": "addIssueComment",
+        "summary": "Add an issue comment",
+        "description": "Requires **Analyst**. Appends to the issue's case-management thread (append-only, newest 50 entries kept) with the actor from the verified token. Comments survive rule re-runs. A concurrent write that loses its guarded update answers 409; retry.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Issue id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["body"],
+                "properties": {
+                  "body": { "type": "string", "maxLength": 2000 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The created comment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/issues/{id}/assignee": {
+      "put": {
+        "tags": ["Issues"],
+        "operationId": "assignIssue",
+        "summary": "Assign or unassign an issue",
+        "description": "Requires **Analyst**. Sets the case-management owner (free-form identity, typically an email) with the actor and time recorded, or clears it with `null`. Resolved issues no longer take an owner (409); a concurrent write answers 409.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Issue id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["assignee"],
+                "properties": {
+                  "assignee": {
+                    "type": ["string", "null"],
+                    "maxLength": 320
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The recorded assignee (or null when cleared).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/issues/{id}/suppress": {
       "post": {
         "tags": ["Issues"],

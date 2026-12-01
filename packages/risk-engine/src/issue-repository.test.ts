@@ -6,7 +6,7 @@ import {
   ScanCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
-import { DynamoDBIssueRepository, STATUS_HISTORY_LIMIT } from './issue-repository';
+import { COMMENTS_LIMIT, DynamoDBIssueRepository, STATUS_HISTORY_LIMIT } from './issue-repository';
 import type { Issue } from './types';
 
 const key = { id: 'RULE-001-UlVMRS0wMDE6YXJu', ruleId: 'RULE-001' };
@@ -666,5 +666,137 @@ describe('getRuleStatusCounts', () => {
     expect(counts['RULE-006']).toMatchObject({ open: 0, suppressed: 1, resolved: 0, labeled: 0 });
     expect(send.mock.calls[0][0].input.ProjectionExpression).toContain('#meta.#ind');
     expect(send.mock.calls[0][0].input.IndexName).toBe('StatusIndex');
+  });
+});
+
+describe('case management', () => {
+  const conflict = () => {
+    const error = new Error('conditional');
+    error.name = 'ConditionalCheckFailedException';
+    return error;
+  };
+
+  it('assigns with the actor and timestamp, guarded against resolved issues', async () => {
+    const { repository, send } = repositoryWith(async () => ({}));
+
+    await expect(
+      repository.assignIssue(key, 'owner@example.com', 'admin@example.com')
+    ).resolves.toBe(true);
+
+    const command = send.mock.calls[0][0] as any;
+    expect(command).toBeInstanceOf(UpdateCommand);
+    expect(command.input.ConditionExpression).toBe(
+      'attribute_exists(#id) AND attribute_exists(#ruleId) AND #status <> :resolved'
+    );
+    expect(command.input.ExpressionAttributeValues[':assignee']).toEqual({
+      email: 'owner@example.com',
+      assignedBy: 'admin@example.com',
+      assignedAt: '2026-09-10T01:00:00.000Z',
+    });
+
+    const failing = repositoryWith(async () => {
+      throw conflict();
+    });
+    await expect(
+      failing.repository.assignIssue(key, 'owner@example.com', 'admin@example.com')
+    ).resolves.toBe(false);
+  });
+
+  it('clears the assignee with REMOVE', async () => {
+    const { repository, send } = repositoryWith(async () => ({}));
+    await expect(repository.assignIssue(key, null, 'admin@example.com')).resolves.toBe(true);
+    const command = send.mock.calls[0][0] as any;
+    expect(command.input.UpdateExpression).toBe('SET #updatedAt = :at REMOVE #assignee');
+  });
+
+  it('keeps the newest comments when the thread exceeds its cap', async () => {
+    const many = Array.from({ length: COMMENTS_LIMIT }, (_value, index) => ({
+      id: `c-${index}`,
+      author: 'analyst@example.com',
+      at: '2026-09-10T00:00:00.000Z',
+      body: `old-${index}`,
+    }));
+    const { repository, send } = repositoryWith(async (command: any) =>
+      command instanceof QueryCommand ? { Items: [{ ...issue, comments: many }] } : {}
+    );
+
+    await expect(
+      repository.addIssueComment(key, { author: 'analyst@example.com', body: 'newest' })
+    ).resolves.toMatchObject({ body: 'newest' });
+
+    const update = send.mock.calls[1][0] as any;
+    const comments = update.input.ExpressionAttributeValues[':comments'] as Array<{ body: string }>;
+    expect(comments).toHaveLength(COMMENTS_LIMIT);
+    expect(comments[comments.length - 1].body).toBe('newest');
+    expect(comments[0].body).toBe('old-1');
+  });
+
+  it('appends a comment guarded on updatedAt and retries once on a concurrent write', async () => {
+    let updates = 0;
+    const { repository } = repositoryWith(async (command: any) => {
+      if (command instanceof QueryCommand) return { Items: [issue] };
+      updates += 1;
+      if (updates === 1) throw conflict();
+      return {};
+    });
+
+    await expect(
+      repository.addIssueComment(key, { author: 'analyst@example.com', body: 'on it' })
+    ).resolves.toMatchObject({
+      author: 'analyst@example.com',
+      body: 'on it',
+      at: '2026-09-10T01:00:00.000Z',
+    });
+    expect(updates).toBe(2);
+
+    const always = repositoryWith(async (command: any) => {
+      if (command instanceof QueryCommand) return { Items: [issue] };
+      throw conflict();
+    });
+    await expect(
+      always.repository.addIssueComment(key, { author: 'analyst@example.com', body: 'on it' })
+    ).resolves.toBeNull();
+  });
+
+  it('returns null when the issue is missing', async () => {
+    const { repository } = repositoryWith(async () => ({ Items: [] }));
+    await expect(
+      repository.addIssueComment(key, { author: 'analyst@example.com', body: 'on it' })
+    ).resolves.toBeNull();
+  });
+
+  it('normalizes stored case-management fields and drops malformed ones', async () => {
+    const { repository } = repositoryWith(async () => ({
+      Item: {
+        ...issue,
+        assignee: {
+          email: 'owner@example.com',
+          assignedBy: 'admin@example.com',
+          assignedAt: '2026-09-10T00:30:00.000Z',
+        },
+        comments: [
+          {
+            id: 'c1',
+            author: 'analyst@example.com',
+            at: '2026-09-10T00:45:00.000Z',
+            body: 'on it',
+          },
+          { id: '', author: '', at: '', body: '' },
+        ],
+      },
+    }));
+
+    const loaded = await repository.getIssue(key);
+    expect(loaded?.assignee).toMatchObject({ email: 'owner@example.com' });
+    expect(loaded?.comments).toEqual([
+      { id: 'c1', author: 'analyst@example.com', at: '2026-09-10T00:45:00.000Z', body: 'on it' },
+    ]);
+
+    const malformed = repositoryWith(async () => ({
+      Item: { ...issue, assignee: 'nope', comments: 'nope' },
+    }));
+    const clean = await malformed.repository.getIssue(key);
+    expect(clean?.assignee).toBeUndefined();
+    expect(clean?.comments).toBeUndefined();
   });
 });

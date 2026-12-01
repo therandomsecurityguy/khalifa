@@ -20,6 +20,21 @@ export interface Issue {
   statusHistory?: StatusChange[];
   /** Open issues only: age against the severity's risk window, computed on read. */
   slo?: IssueSlo;
+  assignee?: IssueAssignee;
+  comments?: IssueComment[];
+}
+
+export interface IssueAssignee {
+  email: string;
+  assignedBy: string;
+  assignedAt: string;
+}
+
+export interface IssueComment {
+  id: string;
+  author: string;
+  at: string;
+  body: string;
 }
 
 export interface IssueSlo {

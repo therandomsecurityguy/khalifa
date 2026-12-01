@@ -1,12 +1,22 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { getAccounts, getIssue, getPathSimulation, getRule, getSession } from '@/lib/api';
+import {
+  addIssueComment,
+  assignIssue,
+  getAccounts,
+  getIssue,
+  getPathSimulation,
+  getRule,
+  getSession,
+} from '@/lib/api';
 import type { IssueDetail } from '@/types';
 import IssuePage from './page';
 
 jest.mock('next/navigation', () => ({ useParams: () => ({ id: 'RULE-013-v2-abc' }) }));
 jest.mock('@/lib/api', () => ({
   ...jest.requireActual('@/lib/api'),
+  addIssueComment: jest.fn(),
+  assignIssue: jest.fn(),
   getAccounts: jest.fn(),
   getIssue: jest.fn(),
   getPathSimulation: jest.fn(),
@@ -351,5 +361,134 @@ describe('IssuePage fix simulation', () => {
       within(card).getByText(/T1078\.004 · Valid Accounts: Cloud Accounts/)
     ).toBeInTheDocument();
     expect(within(card).getByText('Privilege Escalation')).toBeInTheDocument();
+  });
+});
+
+describe('IssuePage case management', () => {
+  const analyst = {
+    email: 'analyst@example.com',
+    role: 'Analyst',
+    canManageIssues: true,
+  };
+
+  beforeEach(() => {
+    (getAccounts as jest.Mock).mockResolvedValue({ accounts: [] });
+    (getRule as jest.Mock).mockResolvedValue({
+      id: 'RULE-013',
+      name: 'IAM User with Active Access Key Older Than 30 Days',
+      description: 'Old keys.',
+      severityHint: 'high',
+      ownerTeam: 'iam-security',
+      enabled: true,
+    });
+    (getPathSimulation as jest.Mock).mockReset();
+    (getSession as jest.Mock).mockReset().mockResolvedValue(analyst);
+    (addIssueComment as jest.Mock).mockReset().mockResolvedValue({
+      id: 'comment-1',
+      author: 'analyst@example.com',
+      at: '2026-12-01T10:00:00.000Z',
+      body: 'notes',
+    });
+    (assignIssue as jest.Mock).mockReset().mockResolvedValue('owner@example.com');
+    mockedIssue.mockReset().mockResolvedValue(detail());
+  });
+
+  it('shows the unassigned state and posts a comment as an Analyst', async () => {
+    render(<IssuePage />);
+
+    const card = (await screen.findByText('Case')).closest('section')!;
+    expect(within(card).getByText('Unassigned')).toBeInTheDocument();
+    expect(within(card).getByText('Comments (0)')).toBeInTheDocument();
+
+    await userEvent.type(
+      within(card).getByLabelText('Add a comment'),
+      'Waiting on the team to rotate'
+    );
+    await userEvent.click(within(card).getByRole('button', { name: 'Post comment' }));
+
+    await waitFor(() =>
+      expect(addIssueComment).toHaveBeenCalledWith(
+        'RULE-013-v2-abc',
+        'Waiting on the team to rotate'
+      )
+    );
+    await waitFor(() => expect(mockedIssue).toHaveBeenCalledTimes(2));
+  });
+
+  it('assigns and clears the owner', async () => {
+    mockedIssue.mockResolvedValue(
+      detail({
+        assignee: {
+          email: 'owner@example.com',
+          assignedBy: 'admin@example.com',
+          assignedAt: '2026-11-30T09:00:00.000Z',
+        },
+      })
+    );
+    render(<IssuePage />);
+
+    const card = (await screen.findByText('Case')).closest('section')!;
+    expect(within(card).getByText('owner@example.com')).toBeInTheDocument();
+    expect(within(card).getByText(/Assigned by admin@example.com/)).toBeInTheDocument();
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(assignIssue).toHaveBeenCalledWith('RULE-013-v2-abc', null));
+  });
+
+  it('assigns a new owner from the input', async () => {
+    render(<IssuePage />);
+
+    const card = (await screen.findByText('Case')).closest('section')!;
+    await userEvent.type(within(card).getByLabelText('Assign owner'), 'owner@example.com');
+    await userEvent.click(within(card).getByRole('button', { name: 'Assign' }));
+
+    await waitFor(() =>
+      expect(assignIssue).toHaveBeenCalledWith('RULE-013-v2-abc', 'owner@example.com')
+    );
+  });
+
+  it('renders the comment thread with authors and bodies', async () => {
+    mockedIssue.mockResolvedValue(
+      detail({
+        comments: [
+          {
+            id: 'comment-1',
+            author: 'analyst@example.com',
+            at: '2026-11-30T09:00:00.000Z',
+            body: 'Flagged to the owning team',
+          },
+        ],
+      })
+    );
+    render(<IssuePage />);
+
+    const card = (await screen.findByText('Case')).closest('section')!;
+    expect(within(card).getByText('Comments (1)')).toBeInTheDocument();
+    expect(within(card).getByText('Flagged to the owning team')).toBeInTheDocument();
+    expect(within(card).getByText(/analyst@example.com/)).toBeInTheDocument();
+  });
+
+  it('shows the case state to a Viewer without any controls', async () => {
+    (getSession as jest.Mock).mockResolvedValue({
+      email: 'viewer@example.com',
+      role: 'Viewer',
+      canManageIssues: false,
+    });
+    mockedIssue.mockResolvedValue(
+      detail({
+        assignee: {
+          email: 'owner@example.com',
+          assignedBy: 'admin@example.com',
+          assignedAt: '2026-11-30T09:00:00.000Z',
+        },
+      })
+    );
+    render(<IssuePage />);
+
+    const card = (await screen.findByText('Case')).closest('section')!;
+    expect(within(card).getByText('owner@example.com')).toBeInTheDocument();
+    expect(within(card).queryByLabelText('Add a comment')).not.toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: 'Assign' })).not.toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
   });
 });

@@ -290,3 +290,107 @@ export async function getIssueSchedule(_req: Request, res: Response): Promise<vo
     res.status(500).json({ code: 'INTERNAL_ERROR', message: 'Failed to read the issue schedule' });
   }
 }
+
+// Case management (roadmap §4.3): an owner and an append-only comment thread.
+// Both writes go through the issue repository's targeted updates, so rule
+// re-runs never clobber them; the actor comes from the verified token.
+
+const MAX_COMMENT_LENGTH = 2_000;
+const MAX_ASSIGNEE_LENGTH = 320;
+
+function actor(req: Request): string | null {
+  return req.user?.email || req.user?.sub || null;
+}
+
+export async function addIssueComment(req: Request<{ id: string }>, res: Response): Promise<void> {
+  try {
+    const { id } = req.params;
+    const by = actor(req);
+    if (!by) {
+      res.status(401).json({ code: 'UNAUTHORIZED', message: 'Unknown caller' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const text = typeof body.body === 'string' ? body.body.trim() : '';
+    if (!text || text.length > MAX_COMMENT_LENGTH) {
+      res.status(400).json({
+        code: 'BAD_REQUEST',
+        message: `body is required (1-${MAX_COMMENT_LENGTH} characters)`,
+      });
+      return;
+    }
+    const existing = await issueStore.getIssueById(id);
+    if (!existing) {
+      res.status(404).json({ code: 'NOT_FOUND', message: `Issue not found: ${id}` });
+      return;
+    }
+    const comment = await issueStore.addIssueComment(
+      { id: existing.id, ruleId: existing.ruleId },
+      { author: by, body: text }
+    );
+    if (!comment) {
+      res.status(409).json({ code: 'CONFLICT', message: `Issue changed concurrently: ${id}` });
+      return;
+    }
+    res.json({ comment });
+  } catch (error) {
+    console.error('Error adding issue comment:', error);
+    res.status(500).json({ code: 'INTERNAL_ERROR', message: 'Failed to add comment' });
+  }
+}
+
+export async function assignIssue(req: Request<{ id: string }>, res: Response): Promise<void> {
+  try {
+    const { id } = req.params;
+    const by = actor(req);
+    if (!by) {
+      res.status(401).json({ code: 'UNAUTHORIZED', message: 'Unknown caller' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    if (!('assignee' in body)) {
+      res.status(400).json({
+        code: 'BAD_REQUEST',
+        message: 'assignee is required (a 1-320 character string, or null to clear)',
+      });
+      return;
+    }
+    const raw = body.assignee;
+    let assignee: string | null;
+    if (raw === null || raw === '') {
+      assignee = null;
+    } else if (typeof raw === 'string' && raw.trim() && raw.trim().length <= MAX_ASSIGNEE_LENGTH) {
+      assignee = raw.trim();
+    } else {
+      res.status(400).json({
+        code: 'BAD_REQUEST',
+        message: 'assignee is required (a 1-320 character string, or null to clear)',
+      });
+      return;
+    }
+    const existing = await issueStore.getIssueById(id);
+    if (!existing) {
+      res.status(404).json({ code: 'NOT_FOUND', message: `Issue not found: ${id}` });
+      return;
+    }
+    const updated = await issueStore.assignIssue(
+      { id: existing.id, ruleId: existing.ruleId },
+      assignee,
+      by
+    );
+    if (!updated) {
+      res.status(409).json({
+        code: 'CONFLICT',
+        message:
+          existing.status === 'resolved'
+            ? 'Resolved issues no longer take an owner'
+            : `Issue changed concurrently: ${id}`,
+      });
+      return;
+    }
+    res.json({ id, assignee });
+  } catch (error) {
+    console.error('Error assigning issue:', error);
+    res.status(500).json({ code: 'INTERNAL_ERROR', message: 'Failed to assign issue' });
+  }
+}

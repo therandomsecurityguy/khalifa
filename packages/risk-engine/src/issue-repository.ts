@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { RuleStatusCounts } from './rule-quality';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
@@ -11,7 +11,16 @@ import {
   type QueryCommandInput,
   type ScanCommandInput,
 } from '@aws-sdk/lib-dynamodb';
-import type { Environment, ExternalRef, Issue, IssueStatus, Severity, StatusChange } from './types';
+import type {
+  Environment,
+  ExternalRef,
+  Issue,
+  IssueAssignee,
+  IssueComment,
+  IssueStatus,
+  Severity,
+  StatusChange,
+} from './types';
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 1000;
@@ -21,6 +30,10 @@ const MAX_LIST_READS = 20;
 const ISSUE_ID_VERSION = 'v2';
 // Keeps a flapping issue's history well under DynamoDB's 400 KB item limit.
 export const STATUS_HISTORY_LIMIT = 50;
+// The case-management thread keeps its newest entries for the same reason.
+export const COMMENTS_LIMIT = 50;
+export const MAX_COMMENT_LENGTH = 2_000;
+export const MAX_ASSIGNEE_LENGTH = 320;
 export const SYSTEM_ACTOR = 'khalifa';
 
 const SEVERITIES: Severity[] = ['critical', 'high', 'medium', 'low'];
@@ -228,6 +241,82 @@ export class DynamoDBIssueRepository {
       { '#externalRefs': 'externalRefs', '#updatedAt': 'updatedAt' },
       { ':externalRefs': refs, ':updatedAt': this.now().toISOString() }
     );
+  }
+
+  /**
+   * Sets or clears the case-management owner. `false` means the issue is
+   * missing or resolved — resolved issues no longer take an owner.
+   */
+  async assignIssue(key: IssueKey, assigneeEmail: string | null, actor: string): Promise<boolean> {
+    const at = this.now().toISOString();
+    if (assigneeEmail === null) {
+      return this.updateExisting(
+        key,
+        'SET #updatedAt = :at REMOVE #assignee',
+        { '#updatedAt': 'updatedAt', '#assignee': 'assignee' },
+        { ':at': at },
+        { expression: '#status <> :resolved', values: { ':resolved': 'resolved' } }
+      );
+    }
+    const assignee: IssueAssignee = { email: assigneeEmail, assignedBy: actor, assignedAt: at };
+    return this.updateExisting(
+      key,
+      'SET #assignee = :assignee, #updatedAt = :at',
+      { '#assignee': 'assignee', '#updatedAt': 'updatedAt' },
+      { ':assignee': assignee, ':at': at },
+      { expression: '#status <> :resolved', values: { ':resolved': 'resolved' } }
+    );
+  }
+
+  /**
+   * Appends a comment, keeping the newest COMMENTS_LIMIT entries. The write is
+   * a read-modify-write guarded on `updatedAt`, retried once: comments are
+   * human-paced, and the retry keeps two simultaneous commenters from losing
+   * one entry. `null` means the issue disappeared (or both attempts raced).
+   */
+  async addIssueComment(
+    key: IssueKey,
+    comment: { author: string; body: string }
+  ): Promise<IssueComment | null> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const existing = await this.getIssueById(key.id);
+      if (!existing || existing.ruleId !== key.ruleId) return null;
+      const created: IssueComment = {
+        id: randomUUID(),
+        author: comment.author,
+        at: this.now().toISOString(),
+        body: comment.body,
+      };
+      const comments = [...(existing.comments ?? []), created].slice(-COMMENTS_LIMIT);
+      try {
+        await this.docClient.send(
+          new UpdateCommand({
+            TableName: this.tableName,
+            Key: key,
+            UpdateExpression: 'SET #comments = :comments, #updatedAt = :at',
+            ConditionExpression:
+              'attribute_exists(#id) AND attribute_exists(#ruleId) AND #updatedAt = :previous',
+            ExpressionAttributeNames: {
+              '#id': 'id',
+              '#ruleId': 'ruleId',
+              '#comments': 'comments',
+              '#updatedAt': 'updatedAt',
+            },
+            ExpressionAttributeValues: {
+              ':comments': comments,
+              ':at': created.at,
+              ':previous': existing.updatedAt,
+            },
+          })
+        );
+        return created;
+      } catch (error) {
+        if (!isConditionalCheckFailure(error)) throw error;
+        // The issue changed between the read and the write; retry once with a
+        // fresh read so a concurrent rule refresh or comment is not lost.
+      }
+    }
+    return null;
   }
 
   async suppressIssue(issue: Issue, change: SuppressionInput): Promise<boolean> {
@@ -639,7 +728,8 @@ export class DynamoDBIssueRepository {
     key: IssueKey,
     updateExpression: string,
     expressionAttributeNames: Record<string, string>,
-    expressionAttributeValues: Record<string, unknown>
+    expressionAttributeValues: Record<string, unknown>,
+    guard?: { expression: string; values?: Record<string, unknown> }
   ): Promise<boolean> {
     try {
       await this.docClient.send(
@@ -647,13 +737,18 @@ export class DynamoDBIssueRepository {
           TableName: this.tableName,
           Key: key,
           UpdateExpression: updateExpression,
-          ConditionExpression: 'attribute_exists(#id) AND attribute_exists(#ruleId)',
+          ConditionExpression:
+            'attribute_exists(#id) AND attribute_exists(#ruleId)' +
+            (guard ? ` AND ${guard.expression}` : ''),
           ExpressionAttributeNames: {
             '#id': 'id',
             '#ruleId': 'ruleId',
             ...expressionAttributeNames,
           },
-          ExpressionAttributeValues: expressionAttributeValues,
+          ExpressionAttributeValues: {
+            ...expressionAttributeValues,
+            ...(guard?.values ?? {}),
+          },
         })
       );
       return true;
@@ -737,13 +832,22 @@ export class DynamoDBIssueRepository {
     if (typeof item.id !== 'string' || typeof item.ruleId !== 'string') {
       throw new Error('Stored issue is missing its id or ruleId');
     }
-    return {
+    const issue: Issue = {
       ...(item as unknown as Issue),
       resourcesInvolved: this.parseStructured(item.resourcesInvolved, []),
       pathSummary: this.parseStructured(item.pathSummary, []),
       metadata: this.parseStructured(item.metadata, {}),
       externalRefs: this.parseStructured(item.externalRefs, []),
     };
+    // Case-management fields are re-validated on read; malformed values are
+    // dropped rather than reaching a response.
+    const assignee = normalizeAssignee(item.assignee);
+    if (assignee) issue.assignee = assignee;
+    else delete issue.assignee;
+    const comments = normalizeComments(item.comments);
+    if (comments.length > 0) issue.comments = comments;
+    else delete issue.comments;
+    return issue;
   }
 
   private parseStructured<T>(value: unknown, fallback: T): T {
@@ -773,6 +877,36 @@ export class DynamoDBIssueRepository {
 function pageLimit(requested: number | undefined): number {
   const limit = Number.isSafeInteger(requested) ? requested : DEFAULT_LIMIT;
   return Math.max(1, Math.min(limit || DEFAULT_LIMIT, MAX_LIMIT));
+}
+
+function normalizeAssignee(value: unknown): IssueAssignee | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const email = typeof record.email === 'string' ? record.email.trim() : '';
+  if (!email || email.length > MAX_ASSIGNEE_LENGTH) return undefined;
+  return {
+    email,
+    assignedBy:
+      typeof record.assignedBy === 'string' ? record.assignedBy.slice(0, MAX_ASSIGNEE_LENGTH) : '',
+    assignedAt: typeof record.assignedAt === 'string' ? record.assignedAt.slice(0, 40) : '',
+  };
+}
+
+function normalizeComments(value: unknown): IssueComment[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter(
+      (entry): entry is Record<string, unknown> =>
+        Boolean(entry) && typeof entry === 'object' && !Array.isArray(entry)
+    )
+    .map((entry) => ({
+      id: typeof entry.id === 'string' ? entry.id.slice(0, 64) : '',
+      author: typeof entry.author === 'string' ? entry.author.slice(0, MAX_ASSIGNEE_LENGTH) : '',
+      at: typeof entry.at === 'string' ? entry.at.slice(0, 40) : '',
+      body: typeof entry.body === 'string' ? entry.body.slice(0, MAX_COMMENT_LENGTH) : '',
+    }))
+    .filter((entry) => entry.id && entry.author && entry.body)
+    .slice(-COMMENTS_LIMIT);
 }
 
 function createdKey(item: Record<string, unknown> | Issue): CreatedKey {
