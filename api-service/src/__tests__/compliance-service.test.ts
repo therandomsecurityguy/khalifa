@@ -13,6 +13,7 @@ describe('ComplianceService', () => {
       'ISO27001',
       'PCI_DSS',
       'NIST_800_53',
+      'NIST_CSF',
       'ISO_42001',
       'NIST_AI_RMF',
     ]);
@@ -22,6 +23,9 @@ describe('ComplianceService', () => {
     expect(soc2?.version).toBe('2017');
     expect(summaries.find((s) => s.framework === 'PCI_DSS')?.totalControls).toBe(11);
     expect(summaries.find((s) => s.framework === 'NIST_800_53')?.totalControls).toBe(15);
+    const csf = summaries.find((s) => s.framework === 'NIST_CSF');
+    expect(csf?.totalControls).toBe(16);
+    expect(csf?.version).toBe('2.0');
     expect(summaries.find((s) => s.framework === 'ISO_42001')?.totalControls).toBe(4);
     expect(summaries.find((s) => s.framework === 'NIST_AI_RMF')?.totalControls).toBe(5);
   });

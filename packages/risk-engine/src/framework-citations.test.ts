@@ -62,6 +62,22 @@ describe('FRAMEWORK_CITATIONS', () => {
       'NIST_800_53:SC-13',
       'NIST_800_53:SI-2',
       'NIST_800_53:SI-4',
+      'NIST_CSF:ID.AM-01',
+      'NIST_CSF:ID.RA-01',
+      'NIST_CSF:ID.RA-03',
+      'NIST_CSF:PR.AA-01',
+      'NIST_CSF:PR.AA-03',
+      'NIST_CSF:PR.AA-05',
+      'NIST_CSF:PR.DS-01',
+      'NIST_CSF:PR.DS-02',
+      'NIST_CSF:PR.DS-11',
+      'NIST_CSF:PR.PS-01',
+      'NIST_CSF:PR.PS-04',
+      'NIST_CSF:PR.IR-01',
+      'NIST_CSF:DE.CM-01',
+      'NIST_CSF:DE.CM-09',
+      'NIST_CSF:DE.AE-02',
+      'NIST_CSF:DE.AE-03',
       'ISO_42001:A.6.2.4',
       'ISO_42001:A.6.2.6',
       'ISO_42001:A.6.2.8',
@@ -103,6 +119,7 @@ describe('FRAMEWORK_CITATIONS', () => {
     expect(isMappedFramework('ISO27001')).toBe(true);
     expect(isMappedFramework('PCI_DSS')).toBe(true);
     expect(isMappedFramework('NIST_800_53')).toBe(true);
+    expect(isMappedFramework('NIST_CSF')).toBe(true);
     expect(isMappedFramework('ISO_42001')).toBe(true);
     expect(isMappedFramework('NIST_AI_RMF')).toBe(true);
     expect(isMappedFramework('CIS_AWS_FOUNDATIONS')).toBe(false);
@@ -114,6 +131,7 @@ describe('FRAMEWORK_CITATIONS', () => {
     expect(citationsByFramework('ISO27001')).toHaveLength(17);
     expect(citationsByFramework('PCI_DSS')).toHaveLength(11);
     expect(citationsByFramework('NIST_800_53')).toHaveLength(15);
+    expect(citationsByFramework('NIST_CSF')).toHaveLength(16);
     expect(citationsByFramework('ISO_42001')).toHaveLength(4);
     expect(citationsByFramework('NIST_AI_RMF')).toHaveLength(5);
     const citing = citationsForControl('1.5').map((c) => `${c.framework}:${c.requirement}`);
@@ -121,6 +139,7 @@ describe('FRAMEWORK_CITATIONS', () => {
     expect(citing).toContain('ISO27001:A.5.17');
     expect(citing).toContain('PCI_DSS:8.3');
     expect(citing).toContain('NIST_800_53:IA-2');
+    expect(citing).toContain('NIST_CSF:PR.AA-03');
   });
 
   it('resolves the AI controls to their AI-framework requirements', () => {
