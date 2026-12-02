@@ -10,6 +10,8 @@ export type ComplianceFramework =
   | 'PCI_DSS'
   | 'NIST_800_53'
   | 'NIST_CSF'
+  | 'ISO_27017'
+  | 'ISO_27018'
   | 'ISO_42001'
   | 'NIST_AI_RMF';
 
@@ -1563,6 +1565,8 @@ export function getControlsByFramework(framework: ComplianceFramework): Complian
     case 'PCI_DSS':
     case 'NIST_800_53':
     case 'NIST_CSF':
+    case 'ISO_27017':
+    case 'ISO_27018':
     case 'ISO_42001':
     case 'NIST_AI_RMF':
       // Mapped frameworks cite canonical controls instead of owning a catalog.

@@ -30,8 +30,8 @@ Outputs, written atomically only when the record is `OK`:
 
 - `trust.config.json` — `{ frameworks, controls }`; the endpoint's CIS
   requirements plus any publishable mapped-framework requirements (SOC 2 /
-  ISO 27001 / PCI DSS / NIST SP 800-53 / NIST CSF 2.0 / ISO 42001 / NIST AI
-  RMF), with each
+  ISO 27001 / PCI DSS / NIST SP 800-53 / NIST CSF 2.0 / ISO 27017 / ISO 27018 /
+  ISO 42001 / NIST AI RMF), with each
   control domain tagged by
   `framework`. Same shape as the
   public Fimil trust-center schema, so the output stays portable; the site's

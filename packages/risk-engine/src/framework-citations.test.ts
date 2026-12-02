@@ -78,6 +78,14 @@ describe('FRAMEWORK_CITATIONS', () => {
       'NIST_CSF:DE.CM-09',
       'NIST_CSF:DE.AE-02',
       'NIST_CSF:DE.AE-03',
+      'ISO_27017:8.2',
+      'ISO_27017:8.9',
+      'ISO_27017:8.16',
+      'ISO_27017:8.20',
+      'ISO_27017:8.22',
+      'ISO_27017:8.36',
+      'ISO_27018:A.11.4',
+      'ISO_27018:A.11.6',
       'ISO_42001:A.6.2.4',
       'ISO_42001:A.6.2.6',
       'ISO_42001:A.6.2.8',
@@ -120,6 +128,8 @@ describe('FRAMEWORK_CITATIONS', () => {
     expect(isMappedFramework('PCI_DSS')).toBe(true);
     expect(isMappedFramework('NIST_800_53')).toBe(true);
     expect(isMappedFramework('NIST_CSF')).toBe(true);
+    expect(isMappedFramework('ISO_27017')).toBe(true);
+    expect(isMappedFramework('ISO_27018')).toBe(true);
     expect(isMappedFramework('ISO_42001')).toBe(true);
     expect(isMappedFramework('NIST_AI_RMF')).toBe(true);
     expect(isMappedFramework('CIS_AWS_FOUNDATIONS')).toBe(false);
@@ -132,6 +142,8 @@ describe('FRAMEWORK_CITATIONS', () => {
     expect(citationsByFramework('PCI_DSS')).toHaveLength(11);
     expect(citationsByFramework('NIST_800_53')).toHaveLength(15);
     expect(citationsByFramework('NIST_CSF')).toHaveLength(16);
+    expect(citationsByFramework('ISO_27017')).toHaveLength(6);
+    expect(citationsByFramework('ISO_27018')).toHaveLength(2);
     expect(citationsByFramework('ISO_42001')).toHaveLength(4);
     expect(citationsByFramework('NIST_AI_RMF')).toHaveLength(5);
     const citing = citationsForControl('1.5').map((c) => `${c.framework}:${c.requirement}`);

@@ -15,6 +15,8 @@ export const ISO27001_NAME = 'ISO/IEC 27001:2022 Annex A';
 export const PCI_DSS_NAME = 'PCI DSS v4.0';
 export const NIST_800_53_NAME = 'NIST SP 800-53 Rev. 5';
 export const NIST_CSF_NAME = 'NIST CSF 2.0';
+export const ISO_27017_NAME = 'ISO/IEC 27017:2026';
+export const ISO_27018_NAME = 'ISO/IEC 27018:2025 Annex A';
 export const ISO_42001_NAME = 'ISO/IEC 42001:2023 Annex A';
 export const NIST_AI_RMF_NAME = 'NIST AI RMF 1.0';
 
@@ -46,6 +48,16 @@ const MAPPED_FRAMEWORK_META: Record<
     name: NIST_CSF_NAME,
     description:
       'Cybersecurity Framework 2.0 subcategories mapped to the controls Khalifa evaluates. Continuous posture, not a certification.',
+  },
+  ISO_27017: {
+    name: ISO_27017_NAME,
+    description:
+      'Cloud guidance and cloud-specific controls mapped to the controls Khalifa evaluates. Continuous posture, not a certification.',
+  },
+  ISO_27018: {
+    name: ISO_27018_NAME,
+    description:
+      'PII processor controls mapped to the controls Khalifa evaluates. Continuous posture, not a certification.',
   },
   ISO_42001: {
     name: ISO_42001_NAME,

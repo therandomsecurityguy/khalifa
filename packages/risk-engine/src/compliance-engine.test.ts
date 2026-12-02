@@ -90,6 +90,8 @@ describe('ComplianceEngine failure visibility', () => {
       'PCI_DSS',
       'NIST_800_53',
       'NIST_CSF',
+      'ISO_27017',
+      'ISO_27018',
       'ISO_42001',
       'NIST_AI_RMF',
     ]);

@@ -466,7 +466,8 @@ account/Region fails, otherwise PASSED) has held for
 No accounts, Regions, counts, evidence, or disagreements.
 
 Mapped frameworks (SOC 2, ISO 27001, PCI DSS, NIST SP 800-53, NIST CSF 2.0,
-ISO 42001, NIST AI RMF) publish through the same endpoint: a
+ISO 27017, ISO 27018, ISO 42001, NIST AI RMF) publish through the same
+endpoint: a
 requirement appears only while every mapped control is reconciliation-
 publishable (CIS) or assessed PASS/FAIL in the latest Khalifa baseline report
 (`REPORTS_TABLE`). If that report is unreadable, the endpoint serves CIS only —

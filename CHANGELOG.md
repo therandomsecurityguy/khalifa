@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - ISO 27017/27018 mapped frameworks
+
+### Added
+
+- **ISO/IEC 27017:2026 and ISO/IEC 27018:2025 as mapped frameworks** (roadmap §5.5, completing the framework expansion): the 2026 edition of 27017 restructured onto ISO/IEC 27002:2022, keeping four dedicated cloud controls (`5.38`, `5.39`, `8.35`, `8.36`) and folding the 2015 CLD guidance into the 27002 controls (`8.2`, `8.9`, `8.16`, `8.20`, `8.22`). Six are mapped where canonical controls genuinely evidence them: `8.2` (privileged access), `8.9` (configuration and VM hardening), `8.16` (monitoring), `8.20` (network security), `8.22` (segregation), `8.36` (unauthorized cloud-service detection, via the shadow-AI control). ISO 27018:2025 retains Annex A and maps the two controls with configuration evidence: `A.11.4` (data on media leaving the premises) and `A.11.6` (encryption in transit). Its remaining Annex A controls are contractual/privacy obligations no configuration control evidences, so nothing there is claimed — the dedicated 27017 controls our evidence cannot reach (`5.38`, `5.39`, `8.35`) are likewise absent rather than implied. Reviewed `why` per requirement, golden list pinned in `framework-citations.test.ts`; both derive from the same canonical assessment pass (no new evaluators, no new evidence rows). `/compliance/frameworks` now lists eleven frameworks; mapped requirements total 77 → 85; the trust-center sync, questionnaire, UI framework names, and MCP tool guidance carry the new sections.
+
 ## [Unreleased] - Remediation snippets per issue
 
 ### Added

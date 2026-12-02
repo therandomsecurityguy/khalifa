@@ -155,6 +155,8 @@ describe('ComplianceEngine mapped frameworks', () => {
       'PCI_DSS',
       'NIST_800_53',
       'NIST_CSF',
+      'ISO_27017',
+      'ISO_27018',
       'ISO_42001',
       'NIST_AI_RMF',
     ]);
@@ -198,6 +200,12 @@ describe('ComplianceEngine mapped frameworks', () => {
     const csf = await engine.getFrameworkSummary('NIST_CSF');
     expect(csf.totalControls).toBe(16);
     expect(csf.version).toBe('2.0');
+    const cloud = await engine.getFrameworkSummary('ISO_27017');
+    expect(cloud.totalControls).toBe(6);
+    expect(cloud.version).toBe('2026');
+    const pii = await engine.getFrameworkSummary('ISO_27018');
+    expect(pii.totalControls).toBe(2);
+    expect(pii.version).toBe('2025');
   });
 
   it('aggregates evidence for a mapped requirement from the canonical reports', async () => {
