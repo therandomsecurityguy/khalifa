@@ -12,20 +12,20 @@ duration — never argument values, which name customer resources.
 
 ## Tools
 
-| Tool                   | What it returns                                                                                                                        |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_issues`          | Risk issues ranked by score, with severity, rule, team, and status                                                                     |
-| `get_issue`            | One issue with its attack path, likelihood factors (including graph coverage), ATT&CK techniques, and remediation                      |
-| `search_resources`     | Collected graph vertices by label, optionally filtered by a property value                                                             |
-| `get_resource`         | One resource by ARN, with neighbors, edges, and open issues                                                                            |
-| `get_attack_paths`     | Attack-path search between closed presets (internet/outside/resource → restricted/crown/secrets/admin/resource)                        |
-| `compliance_status`    | Framework summaries: CIS, Khalifa baseline, and the mapped frameworks (SOC 2, ISO 27001, PCI DSS, NIST 800-53, ISO 42001, NIST AI RMF) |
-| `compliance_control`   | One control or mapped requirement with its evidence and citation links                                                                 |
-| `ai_inventory`         | The collected AI estate: agents, knowledge bases, guardrails, models, runtimes, endpoints, notebooks, domains                          |
-| `get_ai_agent`         | One Bedrock agent or AgentCore runtime: role, knowledge bases, guardrail, tools, model, issues                                         |
-| `ai_use_cases`         | The governance registry: owners, statuses, covered assets, and lite impact assessments                                                 |
-| `ai_use_case_coverage` | Registry against the graph: assets no use case covers, and registrations missing from the graph                                        |
-| `shadow_ai`            | Active shadow-AI anomalies (Bedrock/SageMaker usage outside the deployment allowlist) with the API calls seen and a coverage statement |
+| Tool                   | What it returns                                                                                                                                      |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_issues`          | Risk issues ranked by score, with severity, rule, team, and status                                                                                   |
+| `get_issue`            | One issue with its attack path, likelihood factors (including graph coverage), ATT&CK techniques, and remediation                                    |
+| `search_resources`     | Collected graph vertices by label, optionally filtered by a property value                                                                           |
+| `get_resource`         | One resource by ARN, with neighbors, edges, and open issues                                                                                          |
+| `get_attack_paths`     | Attack-path search between closed presets (internet/outside/resource → restricted/crown/secrets/admin/resource)                                      |
+| `compliance_status`    | Framework summaries: CIS, Khalifa baseline, and the mapped frameworks (SOC 2, ISO 27001, PCI DSS, NIST 800-53, NIST CSF 2.0, ISO 42001, NIST AI RMF) |
+| `compliance_control`   | One control or mapped requirement with its evidence and citation links                                                                               |
+| `ai_inventory`         | The collected AI estate: agents, knowledge bases, guardrails, models, runtimes, endpoints, notebooks, domains                                        |
+| `get_ai_agent`         | One Bedrock agent or AgentCore runtime: role, knowledge bases, guardrail, tools, model, issues                                                       |
+| `ai_use_cases`         | The governance registry: owners, statuses, covered assets, and lite impact assessments                                                               |
+| `ai_use_case_coverage` | Registry against the graph: assets no use case covers, and registrations missing from the graph                                                      |
+| `shadow_ai`            | Active shadow-AI anomalies (Bedrock/SageMaker usage outside the deployment allowlist) with the API calls seen and a coverage statement               |
 
 Results are the API's own payloads, including its honesty markers: coverage
 statements on predictive surfaces and explicit truncation flags. Nothing here

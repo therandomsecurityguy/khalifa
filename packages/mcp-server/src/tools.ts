@@ -136,7 +136,7 @@ export function buildTools(client: KhalifaApiClient): KhalifaTool[] {
     read(
       'compliance_control',
       'Compliance control',
-      'One control (or mapped requirement) with its evidence and citation links. Use the framework ids returned by compliance_status (CIS_AWS_FOUNDATIONS, KHALIFA_BASELINE, SOC2, ISO27001, PCI_DSS, NIST_800_53, ISO_42001, NIST_AI_RMF).',
+      'One control (or mapped requirement) with its evidence and citation links. Use the framework ids returned by compliance_status (CIS_AWS_FOUNDATIONS, KHALIFA_BASELINE, SOC2, ISO27001, PCI_DSS, NIST_800_53, NIST_CSF, ISO_42001, NIST_AI_RMF).',
       {
         framework: z.string().min(1).max(64),
         controlId: z.string().min(1).max(64),

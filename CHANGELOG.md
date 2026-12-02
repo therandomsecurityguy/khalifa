@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - NIST CSF 2.0 mapped framework
+
+### Added
+
+- **NIST CSF 2.0 as a mapped framework** (roadmap §5.5): 16 curated subcategories — the IDENTIFY/PROTECT/DETECT outcomes Khalifa can evidence from configuration (`ID.AM-01`, `ID.RA-01`, `ID.RA-03`, `PR.AA-01`, `PR.AA-03`, `PR.AA-05`, `PR.DS-01`, `PR.DS-02`, `PR.DS-11`, `PR.PS-01`, `PR.PS-04`, `PR.IR-01`, `DE.CM-01`, `DE.CM-09`, `DE.AE-02`, `DE.AE-03`) — cited to the canonical controls in `framework-citations.ts` with the reviewed `why` recorded per requirement, under the same load-bearing mapping discipline as the other mapped frameworks (golden list pinned in `framework-citations.test.ts`; the file is edited deliberately). Requirements derive from the same canonical assessment pass (no new evaluators, no new evidence rows). GOVERN, RESPOND, and RECOVER subcategories are deliberately unmapped: no canonical control evidences them, so nothing there is claimed. Mapped requirements total 61 → 77; `/compliance/frameworks` now lists nine frameworks; the trust-center sync, questionnaire, UI framework names, and MCP tool guidance carry the new section.
+
 ## [Unreleased] - KSPM-lite for EKS
 
 ### Added

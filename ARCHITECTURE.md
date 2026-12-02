@@ -409,7 +409,8 @@ which is deployed to Cloudflare Pages. See
 [OPERATIONAL.md](OPERATIONAL.md) section J.
 
 Mapped frameworks (SOC 2, ISO 27001, PCI DSS v4.0, NIST SP 800-53 Rev. 5,
-ISO/IEC 42001, NIST AI RMF) do not define their own catalogs: 61 curated
+NIST CSF 2.0, ISO/IEC 42001, NIST AI RMF) do not define their own catalogs:
+77 curated
 requirements cite the canonical controls
 (`packages/risk-engine/src/framework-citations.ts`), and their reports derive
 from a single canonical assessment pass (no duplicate evaluators, no separate

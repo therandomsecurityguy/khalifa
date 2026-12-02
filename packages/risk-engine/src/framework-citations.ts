@@ -17,13 +17,14 @@ import { getControlById } from './compliance-types';
  * pins both the golden requirement list and that every cited id resolves.
  */
 export type MappedFramework =
-  'SOC2' | 'ISO27001' | 'PCI_DSS' | 'NIST_800_53' | 'ISO_42001' | 'NIST_AI_RMF';
+  'SOC2' | 'ISO27001' | 'PCI_DSS' | 'NIST_800_53' | 'NIST_CSF' | 'ISO_42001' | 'NIST_AI_RMF';
 
 export const MAPPED_FRAMEWORKS: MappedFramework[] = [
   'SOC2',
   'ISO27001',
   'PCI_DSS',
   'NIST_800_53',
+  'NIST_CSF',
   'ISO_42001',
   'NIST_AI_RMF',
 ];
@@ -55,6 +56,7 @@ export const FRAMEWORK_VERSIONS: Record<ComplianceFramework, string> = {
   ISO27001: '2022',
   PCI_DSS: '4.0',
   NIST_800_53: 'Rev. 5',
+  NIST_CSF: '2.0',
   ISO_42001: '2023',
   NIST_AI_RMF: '1.0',
 };
@@ -698,6 +700,187 @@ export const FRAMEWORK_CITATIONS: FrameworkCitation[] = [
       'Security Hub and GuardDuty are enabled, and credential, canary, and attack-finding detections monitor the environment.',
     controls: ['4.16', 'KH-4.1', 'KH-DET-1', 'KH-DET-2', 'KH-DET-3', 'KH-SH-1'],
     why: 'Detection enablement and outcomes evidence system monitoring.',
+  },
+
+  // ---- NIST CSF 2.0 (the subcategories Khalifa can evidence from configuration) ----
+  {
+    framework: 'NIST_CSF',
+    requirement: 'ID.AM-01',
+    section: 'IDENTIFY',
+    title: 'Hardware inventories are maintained',
+    description:
+      'AWS Config records resource configurations in all regions and for all supported resource types, which is the resource inventory Khalifa can observe.',
+    controls: ['3.3', 'KH-3.10'],
+    why: 'Configuration recording in all regions across all resource types evidences a maintained inventory of managed resources.',
+    severity: 'medium',
+  },
+  {
+    framework: 'NIST_CSF',
+    requirement: 'ID.RA-01',
+    section: 'IDENTIFY',
+    title: 'Vulnerabilities in assets are identified, validated, and recorded',
+    description:
+      'Container images are checked for critical CVEs, and Security Hub or GuardDuty findings on internet-exposed resources are recorded as issues.',
+    controls: ['KH-VULN-1', 'KH-SH-1', 'KH-DET-3'],
+    why: 'Vulnerability scanning and the recorded findings on exposed resources evidence identification and recording.',
+  },
+  {
+    framework: 'NIST_CSF',
+    requirement: 'ID.RA-03',
+    section: 'IDENTIFY',
+    title: 'Internal and external threats are identified and recorded',
+    description:
+      'Security Hub and GuardDuty are enabled in all regions, and active GuardDuty attack findings on internet-exposed resources are raised as issues.',
+    controls: ['4.16', 'KH-4.1', 'KH-DET-3'],
+    why: 'Threat-detection services and their recorded findings evidence threat identification.',
+    severity: 'medium',
+  },
+  {
+    framework: 'NIST_CSF',
+    requirement: 'PR.AA-01',
+    section: 'PROTECT',
+    title: 'Identities and credentials for authorized users and services are managed',
+    description:
+      'Unused credentials are disabled, access keys rotate within 90 days, expired certificates are removed, and admin users cannot hold active access keys.',
+    controls: ['1.12', '1.14', '1.19', 'KH-IAM-3'],
+    why: 'Credential lifecycle and admin-key controls evidence managed identities and credentials.',
+  },
+  {
+    framework: 'NIST_CSF',
+    requirement: 'PR.AA-03',
+    section: 'PROTECT',
+    title: 'Users and services are authenticated',
+    description:
+      'MFA protects root and console users, hardware MFA is required, console users carry MFA, and password reuse is blocked.',
+    controls: ['1.5', '1.6', '1.9', '1.10', 'KH-1.8'],
+    why: 'MFA and password policy controls evidence authentication of users.',
+  },
+  {
+    framework: 'NIST_CSF',
+    requirement: 'PR.AA-05',
+    section: 'PROTECT',
+    title: 'Access permissions incorporate least privilege and separation of duties',
+    description:
+      'Permissions are granted through groups, CloudShell admin access is restricted, internet-reachable or externally trusted roles are checked for broad privilege, and escalation paths to admin are detected.',
+    controls: ['1.15', '1.22', 'KH-IAM-1', 'KH-IAM-2'],
+    why: 'Group-based permission and escalation-path controls evidence managed entitlements and least privilege.',
+  },
+  {
+    framework: 'NIST_CSF',
+    requirement: 'PR.DS-01',
+    section: 'PROTECT',
+    title: 'Data-at-rest confidentiality, integrity, and availability are protected',
+    description:
+      'EBS, RDS, EFS, Redshift, ElastiCache, OpenSearch, and S3 storage are encrypted at rest, and S3 versioning preserves object integrity.',
+    controls: ['2.2.1', '2.3.1', '2.4.1', 'KH-2.2', 'KH-2.3', 'KH-2.11', 'KH-2.13', 'KH-2.14'],
+    why: 'Encryption-at-rest and versioning controls evidence protection of stored data.',
+  },
+  {
+    framework: 'NIST_CSF',
+    requirement: 'PR.DS-02',
+    section: 'PROTECT',
+    title: 'Data-in-transit confidentiality, integrity, and availability are protected',
+    description:
+      'Object storage denies unencrypted transport, ElastiCache requires TLS, and OpenSearch domains enforce HTTPS with node-to-node encryption.',
+    controls: ['2.1.1', 'KH-2.13', 'KH-2.15', 'KH-2.16'],
+    why: 'Transport-security controls evidence protection of data in transit.',
+  },
+  {
+    framework: 'NIST_CSF',
+    requirement: 'PR.DS-11',
+    section: 'PROTECT',
+    title: 'Backups of data are created, protected, maintained, and tested',
+    description:
+      'RDS instances keep at least seven days of backups with deletion protection, and critical data replicates.',
+    controls: ['KH-2.5', 'KH-2.8', 'KH-2.10'],
+    why: 'Backup, replication, and deletion-protection controls evidence created and protected backups; restore testing is a manual activity outside collected configuration.',
+    severity: 'medium',
+  },
+  {
+    framework: 'NIST_CSF',
+    requirement: 'PR.PS-01',
+    section: 'PROTECT',
+    title: 'Configuration management practices are established and applied',
+    description:
+      'AWS Config records all resource types in all regions and delivers to an encrypted bucket.',
+    controls: ['3.3', 'KH-3.10', 'KH-3.11'],
+    why: 'Configuration recording and delivery controls evidence applied configuration management.',
+  },
+  {
+    framework: 'NIST_CSF',
+    requirement: 'PR.PS-04',
+    section: 'PROTECT',
+    title: 'Log records are generated and made available for continuous monitoring',
+    description:
+      'Organizational CloudTrail records in all regions with log-file validation and KMS encryption, VPC flow logs and S3 object-level logging are enabled, trail logs reach CloudWatch Logs, and the trail bucket is not public.',
+    controls: ['3.1', '3.2', '3.5', '3.7', '3.8', '3.9', 'KH-3.4', 'KH-3.5'],
+    why: 'Trail, flow-log, bucket-logging, and delivery controls evidence generated and available log records.',
+  },
+  {
+    framework: 'NIST_CSF',
+    requirement: 'PR.IR-01',
+    section: 'PROTECT',
+    title: 'Networks and environments are protected from unauthorized logical access',
+    description:
+      'Security groups and NACLs do not expose administration or database ports, default groups restrict all traffic, VPC endpoints segment service access, Transit Gateway routes are restricted, and EKS control-plane endpoints are closed to the internet.',
+    controls: ['5.1', '5.2', '5.3', '5.4', 'KH-5.1', 'KH-5.6', 'KH-5.7', 'KH-5.8', 'KH-EKS-1'],
+    why: 'Boundary, segmentation, and endpoint controls evidence protection from unauthorized logical access.',
+  },
+  {
+    framework: 'NIST_CSF',
+    requirement: 'DE.CM-01',
+    section: 'DETECT',
+    title: 'Networks and network services are monitored',
+    description:
+      'VPC flow logs are enabled, VPC change alarms watch for modifications, and internet-exposed resources with GuardDuty attack findings are raised as issues.',
+    controls: ['3.7', '4.14', 'KH-DET-3'],
+    why: 'Network logging, change alarms, and attack-finding outcomes evidence network monitoring.',
+    severity: 'medium',
+  },
+  {
+    framework: 'NIST_CSF',
+    requirement: 'DE.CM-09',
+    section: 'DETECT',
+    title: 'Computing hardware, software, and runtime environments are monitored',
+    description:
+      'CloudWatch alarms cover unauthorized API calls, root usage, and IAM, CloudTrail, S3, and Config changes; Security Hub and GuardDuty are enabled with their findings alarmed; and credential, canary, and attack-finding detections watch the environment.',
+    controls: [
+      '4.1',
+      '4.3',
+      '4.4',
+      '4.5',
+      '4.8',
+      '4.9',
+      'KH-4.1',
+      'KH-4.11',
+      'KH-4.12',
+      'KH-DET-1',
+      'KH-DET-2',
+      'KH-DET-3',
+    ],
+    why: 'Alarm coverage and detection outcomes evidence monitoring of the environment.',
+  },
+  {
+    framework: 'NIST_CSF',
+    requirement: 'DE.AE-02',
+    section: 'DETECT',
+    title: 'Potentially adverse events are analyzed',
+    description:
+      'Unresolved identity anomalies and GuardDuty attack findings on internet-exposed resources are the analyzed adverse events Khalifa records.',
+    controls: ['KH-DET-1', 'KH-DET-3'],
+    why: 'Anomaly and attack-finding outcomes evidence the analysis of adverse events.',
+    severity: 'medium',
+  },
+  {
+    framework: 'NIST_CSF',
+    requirement: 'DE.AE-03',
+    section: 'DETECT',
+    title: 'Information is correlated from multiple sources',
+    description:
+      'Security Hub aggregates findings across services and regions, and critical or high findings on internet-exposed resources are raised.',
+    controls: ['4.16', 'KH-SH-1'],
+    why: 'Security Hub aggregation and its finding outcomes evidence correlation across sources.',
+    severity: 'medium',
   },
 
   // ---- ISO/IEC 42001:2023 Annex A (AI management system) ----

@@ -28,6 +28,11 @@ export const FRAMEWORKS: Record<string, { label: string; description: string }> 
     description:
       'NIST SP 800-53 Rev. 5 controls mapped to the controls Khalifa evaluates; nothing here is certified',
   },
+  NIST_CSF: {
+    label: 'NIST CSF 2.0',
+    description:
+      'NIST Cybersecurity Framework 2.0 subcategories mapped to the controls Khalifa evaluates; nothing here is certified',
+  },
   ISO_42001: {
     label: 'ISO 42001',
     description:
