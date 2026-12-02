@@ -17,7 +17,15 @@ import { getControlById } from './compliance-types';
  * pins both the golden requirement list and that every cited id resolves.
  */
 export type MappedFramework =
-  'SOC2' | 'ISO27001' | 'PCI_DSS' | 'NIST_800_53' | 'NIST_CSF' | 'ISO_42001' | 'NIST_AI_RMF';
+  | 'SOC2'
+  | 'ISO27001'
+  | 'PCI_DSS'
+  | 'NIST_800_53'
+  | 'NIST_CSF'
+  | 'ISO_27017'
+  | 'ISO_27018'
+  | 'ISO_42001'
+  | 'NIST_AI_RMF';
 
 export const MAPPED_FRAMEWORKS: MappedFramework[] = [
   'SOC2',
@@ -25,6 +33,8 @@ export const MAPPED_FRAMEWORKS: MappedFramework[] = [
   'PCI_DSS',
   'NIST_800_53',
   'NIST_CSF',
+  'ISO_27017',
+  'ISO_27018',
   'ISO_42001',
   'NIST_AI_RMF',
 ];
@@ -57,6 +67,8 @@ export const FRAMEWORK_VERSIONS: Record<ComplianceFramework, string> = {
   PCI_DSS: '4.0',
   NIST_800_53: 'Rev. 5',
   NIST_CSF: '2.0',
+  ISO_27017: '2026',
+  ISO_27018: '2025',
   ISO_42001: '2023',
   NIST_AI_RMF: '1.0',
 };
@@ -881,6 +893,105 @@ export const FRAMEWORK_CITATIONS: FrameworkCitation[] = [
     controls: ['4.16', 'KH-SH-1'],
     why: 'Security Hub aggregation and its finding outcomes evidence correlation across sources.',
     severity: 'medium',
+  },
+
+  // ---- ISO/IEC 27017:2026 (cloud guidance and the dedicated cloud controls) ----
+  {
+    framework: 'ISO_27017',
+    requirement: '8.2',
+    section: 'Technological controls',
+    title: 'Privileged access rights in the cloud are restricted',
+    description:
+      'Root carries MFA and no access keys, and IAM users with administrative access cannot hold active access keys.',
+    controls: ['1.4', '1.5', '1.6', 'KH-IAM-3'],
+    why: 'Administrator-access controls evidence the privileged-access slice of the cloud administrator guidance.',
+  },
+  {
+    framework: 'ISO_27017',
+    requirement: '8.9',
+    section: 'Technological controls',
+    title: 'Cloud configuration and virtual-machine hardening are applied',
+    description:
+      'AWS Config records all resource types and delivers to an encrypted bucket, EC2 instances require IMDSv2, and EKS control-plane endpoints are closed to the internet.',
+    controls: ['3.3', '5.6', 'KH-3.10', 'KH-3.11', 'KH-EKS-1'],
+    why: 'Configuration recording and instance and cluster hardening evidence the cloud configuration management the standard guides.',
+  },
+  {
+    framework: 'ISO_27017',
+    requirement: '8.16',
+    section: 'Technological controls',
+    title: 'Cloud services are monitored',
+    description:
+      'CloudWatch alarms, Security Hub, GuardDuty, and credential or canary anomaly detection watch for deviations, including attack findings on exposed resources, per the standard’s monitoring annex.',
+    controls: [
+      '4.1',
+      '4.3',
+      '4.4',
+      '4.5',
+      '4.8',
+      '4.9',
+      '4.14',
+      '4.16',
+      'KH-4.1',
+      'KH-4.11',
+      'KH-4.12',
+      'KH-DET-1',
+      'KH-DET-2',
+      'KH-DET-3',
+    ],
+    why: 'Alarm coverage and detection outcomes evidence the monitoring of the cloud services in use.',
+  },
+  {
+    framework: 'ISO_27017',
+    requirement: '8.20',
+    section: 'Technological controls',
+    title: 'Network security covers virtual and physical networks consistently',
+    description:
+      'Security groups and NACLs do not expose administration or database ports, default groups restrict all traffic, Transit Gateway routes are restricted, and VPC endpoints segment service access.',
+    controls: ['5.1', '5.2', '5.3', '5.4', 'KH-5.1', 'KH-5.6', 'KH-5.7', 'KH-5.8'],
+    why: 'Boundary, routing, and endpoint controls evidence network security across the virtual and physical boundary.',
+  },
+  {
+    framework: 'ISO_27017',
+    requirement: '8.22',
+    section: 'Technological controls',
+    title: 'Virtual and physical networks are segregated',
+    description:
+      'Default security groups restrict all traffic, restricted ports stay closed on security groups, service access goes through VPC endpoints, and Transit Gateway routes are scoped.',
+    controls: ['5.4', 'KH-5.6', 'KH-5.7', 'KH-5.8'],
+    why: 'Segmentation controls evidence separation between the environment and outside networks.',
+  },
+  {
+    framework: 'ISO_27017',
+    requirement: '8.36',
+    section: 'Technological controls',
+    title: 'Unauthorized use of cloud services is detected',
+    description:
+      'AI service calls by principals outside the approved allowlist are flagged as shadow usage.',
+    controls: ['KH-AI-4'],
+    why: 'Approved-principal enforcement on AI service usage is the unauthorized cloud-service use the collected estate can observe.',
+  },
+
+  // ---- ISO/IEC 27018:2025 Annex A (public cloud PII processor controls) ----
+  {
+    framework: 'ISO_27018',
+    requirement: 'A.11.4',
+    section: 'Information security',
+    title: 'Data on storage media leaving the premises is protected',
+    description:
+      'EBS, RDS, EFS, S3, and OpenSearch storage are encrypted at rest, keeping stored PII unreadable on media wherever it travels.',
+    controls: ['2.2.1', '2.3.1', '2.4.1', 'KH-2.3', 'KH-2.14'],
+    why: 'Encryption-at-rest controls protect PII on storage media irrespective of location.',
+  },
+  {
+    framework: 'ISO_27018',
+    requirement: 'A.11.6',
+    section: 'Information security',
+    title: 'PII transmitted over public networks is encrypted',
+    description:
+      'Object storage denies unencrypted transport, ElastiCache requires TLS, and OpenSearch domains enforce HTTPS with node-to-node encryption.',
+    controls: ['2.1.1', 'KH-2.13', 'KH-2.15', 'KH-2.16'],
+    why: 'Transport-security controls evidence encryption over public data-transmission networks.',
   },
 
   // ---- ISO/IEC 42001:2023 Annex A (AI management system) ----

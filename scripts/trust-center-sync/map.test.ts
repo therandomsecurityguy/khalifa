@@ -50,6 +50,8 @@ describe('buildTrustFragment', () => {
       ['PCI_DSS', 'planned'],
       ['NIST_800_53', 'planned'],
       ['NIST_CSF', 'planned'],
+      ['ISO_27017', 'planned'],
+      ['ISO_27018', 'planned'],
       ['ISO_42001', 'planned'],
       ['NIST_AI_RMF', 'planned'],
     ]);
@@ -83,6 +85,8 @@ describe('buildTrustFragment', () => {
       'in-progress',
       'in-progress',
       'in-progress',
+      'planned',
+      'planned',
       'planned',
       'planned',
       'planned',

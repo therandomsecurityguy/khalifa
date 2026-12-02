@@ -14,6 +14,8 @@ export type PublishedFramework =
   | 'PCI_DSS'
   | 'NIST_800_53'
   | 'NIST_CSF'
+  | 'ISO_27017'
+  | 'ISO_27018'
   | 'ISO_42001'
   | 'NIST_AI_RMF';
 
@@ -25,13 +27,25 @@ export const PUBLISHED_FRAMEWORKS: PublishedFramework[] = [
   'PCI_DSS',
   'NIST_800_53',
   'NIST_CSF',
+  'ISO_27017',
+  'ISO_27018',
   'ISO_42001',
   'NIST_AI_RMF',
 ];
 
 export const MAPPED_PUBLISHED_FRAMEWORKS: Array<
   Exclude<PublishedFramework, 'CIS_AWS_FOUNDATIONS'>
-> = ['SOC2', 'ISO27001', 'PCI_DSS', 'NIST_800_53', 'NIST_CSF', 'ISO_42001', 'NIST_AI_RMF'];
+> = [
+  'SOC2',
+  'ISO27001',
+  'PCI_DSS',
+  'NIST_800_53',
+  'NIST_CSF',
+  'ISO_27017',
+  'ISO_27018',
+  'ISO_42001',
+  'NIST_AI_RMF',
+];
 
 export interface PublishableMappedRequirement extends PublishableRequirement {
   framework: Exclude<PublishedFramework, 'CIS_AWS_FOUNDATIONS'>;

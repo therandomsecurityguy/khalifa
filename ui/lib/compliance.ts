@@ -33,6 +33,16 @@ export const FRAMEWORKS: Record<string, { label: string; description: string }> 
     description:
       'NIST Cybersecurity Framework 2.0 subcategories mapped to the controls Khalifa evaluates; nothing here is certified',
   },
+  ISO_27017: {
+    label: 'ISO 27017',
+    description:
+      'ISO/IEC 27017:2026 cloud guidance and dedicated cloud controls mapped to the controls Khalifa evaluates; nothing here is certified',
+  },
+  ISO_27018: {
+    label: 'ISO 27018',
+    description:
+      'ISO/IEC 27018:2025 Annex A controls mapped to the controls Khalifa evaluates; nothing here is certified',
+  },
   ISO_42001: {
     label: 'ISO 42001',
     description:
