@@ -1604,6 +1604,46 @@
         }
       }
     },
+    "/ai/invocation-anomalies": {
+      "get": {
+        "tags": ["AI inventory"],
+        "operationId": "getInvocationAnomalies",
+        "summary": "Model-invocation baselines: per-principal volume deviations and coverage",
+        "description": "Requires **Viewer**. Active per-principal invocation-volume deviations from the optional Bedrock model invocation-log input (operator-enabled; the input is off unless the deployment sets `model_invocation_logs_s3_uri`): `AI_INVOCATION_FIRST_USE` for a zero-baseline principal crossing the floor and `AI_INVOCATION_VOLUME_SPIKE` for a spike above the principal's own baseline (mean + 3 standard deviations, with a volume floor). The `coverage` block states the source and windows explicitly; an empty list means \"not recorded\", never \"none happened\". The Glue catalogue omits prompt and response bodies by design.",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Anomalies to return, 1-200 (default 50).",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`anomalies` (type, principal, account, event count, baseline mean/days, deviation, first/last seen, detail, observedAt) and `coverage` (`source`, `windowDays`, `baselineDays`, `detail`, `lastAnomalyObservedAt`, `freshness`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/ai/agents/{arn}": {
       "get": {
         "tags": ["AI inventory"],

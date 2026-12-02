@@ -23,6 +23,11 @@ import {
   type AnomalyRecord,
 } from './src/anomalies';
 import { detectDeniedSpikes, parseDeniedCountRow } from './src/baseline';
+import {
+  buildInvocationVolumeQuery,
+  detectInvocationSpikes,
+  parseInvocationCountRow,
+} from './src/invocation';
 
 const logger = new Logger('cloudtrail-analyzer');
 const defaultAthenaClient = new AthenaClient({
@@ -51,6 +56,11 @@ interface AnalyzerConfig {
   graphWriterUrl: string;
   canaryPrincipalArns: string[];
   aiPrincipalAllowlist: string[];
+  /**
+   * Glue table over the operator's Bedrock invocation logs; empty means the
+   * optional model-invocation input is off.
+   */
+  modelInvocationLogsTable: string;
 }
 
 interface AnomalyBatch {
@@ -199,6 +209,7 @@ function loadConfig(environment: NodeJS.ProcessEnv): AnalyzerConfig {
     graphWriterUrl: environment.GRAPH_WRITER_URL?.trim() || '',
     canaryPrincipalArns: parseCanaryPrincipalArns(environment.CANARY_PRINCIPAL_ARNS),
     aiPrincipalAllowlist: parseAiPrincipalAllowlist(environment.AI_PRINCIPAL_ALLOWLIST),
+    modelInvocationLogsTable: environment.MODEL_INVOCATION_LOGS_TABLE?.trim() || '',
   };
 }
 
@@ -383,6 +394,22 @@ async function detectAnomalies(
     written += result.written;
   }
 
+  // The model-invocation input is optional and runs only when the deploy
+  // module wired the Glue table over the operator's Bedrock invocation logs.
+  if (config.modelInvocationLogsTable) {
+    const records = await detectInvocationAnomalies(config, dependencies, observedAt);
+    logger.info(`Anomaly query AI_INVOCATION_BASELINES returned ${records.length} records`);
+    if (records.length > 0) {
+      const result = await dependencies.writeAnomalies({
+        nodes: buildAnomalyNodes(records, runId, observedAt),
+        observedAt,
+      });
+      written += result.written;
+    }
+  } else {
+    logger.info('MODEL_INVOCATION_LOGS_TABLE is unset; skipping the model-invocation input');
+  }
+
   await dependencies.writeAnomalies({
     nodes: [],
     reconcile: reconcileAnomalies(runId, observedAt),
@@ -390,6 +417,29 @@ async function detectAnomalies(
   });
 
   return written;
+}
+
+async function detectInvocationAnomalies(
+  config: AnalyzerConfig,
+  dependencies: AnalyzerDependencies,
+  observedAt: string
+): Promise<AnomalyRecord[]> {
+  const executionId = await executeAthenaQuery(
+    buildInvocationVolumeQuery(config.athenaDatabase, config.modelInvocationLogsTable),
+    config,
+    dependencies.athenaClient
+  );
+  await waitForQueryCompletion(
+    executionId,
+    dependencies.athenaClient,
+    dependencies.sleep,
+    dependencies.signal
+  );
+  const rows = await fetchRawRows(executionId, dependencies.athenaClient);
+  return detectInvocationSpikes(
+    rows.map((row, index) => parseInvocationCountRow(row.Data || [], index + 2)),
+    new Date(observedAt)
+  );
 }
 
 export function parseResultRow(row: Row, rowNumber: number): CloudTrailUsageRecord {

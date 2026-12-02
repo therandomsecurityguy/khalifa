@@ -169,6 +169,17 @@ The trail belongs to the audit account; `khalifa-data` cannot change it. To add 
 5. Coverage honesty: the API's coverage statement never claims data-plane completeness, because Khalifa cannot read the trail's data-event configuration. Treat "no invocation calls" as "none recorded in the trail", not as "none happened".
 6. Rollback: remove the data-event selectors. Anomalies expire with the 7-day evaluation window (the analyzer's reconcile removes them); no Khalifa configuration needs reverting.
 
+### Runbook: Enabling Bedrock model invocation logging (invocation baselines)
+
+The optional model-invocation input baselines actual `bedrock-runtime` calls per principal — independent of CloudTrail data events, because Bedrock writes its own invocation logs. The input is off by default; the analyzer skips it unless `model_invocation_logs_s3_uri` is set.
+
+1. In each Region whose Bedrock usage should be baselined, enable **Model invocation logging** in the Bedrock console (Settings → Model invocation logging) and deliver to an S3 bucket in the same account and Region. Leave the data-type selections (prompts/responses) off: Khalifa's catalogue declares metadata columns only, so the analyzer never reads prompt or response bodies either way.
+2. Set `model_invocation_logs_s3_uri` on `khalifa-data` to the folder Bedrock writes into — for example `s3://my-bedrock-logs/AWSLogs/111122223333/BedrockModelInvocationLogs/us-east-1/` — and apply. The module creates a Glue table with date-hour partition projection and grants the analyzer role its read permissions.
+3. Re-deploy the chart so `MODEL_INVOCATION_LOGS_TABLE` reaches the analyzer ConfigMap, and confirm `cloudtrailAnalyzer.suspend = false`.
+4. Verify: after the next analyzer run, `/ai/shadow` shows the **Model-invocation baselines** card and `GET /ai/invocation-anomalies` serves the same rows. A first run can legitimately produce nothing until enough baseline days exist — the cold-start floor is a flat 100 calls/day.
+5. Coverage honesty: the input is per-bucket and per-Region — Bedrock destinations must be in the same account and Region, so aggregated multi-account logging needs its own pipeline first. The card states its source; an empty list means "not recorded", never "none happened".
+6. Rollback: unset `model_invocation_logs_s3_uri` (Terraform removes the table and grants) and re-deploy. Existing anomalies expire with the next analyzer reconcile.
+
 ## G. Security Hardening
 
 ### Must Do Before Production

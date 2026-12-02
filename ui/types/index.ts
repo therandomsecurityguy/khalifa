@@ -404,6 +404,33 @@ export interface ShadowAiResponse {
   ingress: IngressStatement;
 }
 
+export interface InvocationAnomaly {
+  arn: string;
+  anomalyType: string;
+  principalArn: string;
+  accountId: string;
+  eventCount: number | null;
+  firstSeen: string;
+  lastSeen: string;
+  detail: string;
+  baselineMean: number | null;
+  baselineDays: number | null;
+  deviation: number | null;
+  observedAt: string;
+}
+
+export interface InvocationAnomaliesResponse {
+  anomalies: InvocationAnomaly[];
+  coverage: {
+    source: string;
+    windowDays: number;
+    baselineDays: number;
+    detail: string;
+    lastAnomalyObservedAt: string | null;
+    freshness: 'fresh' | 'aging' | 'stale' | 'unknown';
+  };
+}
+
 export type AiUseCaseStatus = 'draft' | 'approved' | 'retired';
 export type AiAssessmentStatus = 'draft' | 'approved' | 'rejected';
 export type AiRiskTier = 'low' | 'medium' | 'high';

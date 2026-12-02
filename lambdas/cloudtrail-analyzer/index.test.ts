@@ -523,3 +523,116 @@ describe('CloudTrail analyzer', () => {
     expect(athenaSend).not.toHaveBeenCalled();
   });
 });
+
+describe('CloudTrail analyzer: model-invocation input', () => {
+  it('runs the invocation baselines when the Glue table is configured', async () => {
+    const invocationHeader = {
+      Data: ['principal_arn', 'day', 'invocation_count', 'models', 'first_seen', 'last_seen'].map(
+        (VarCharValue) => ({ VarCharValue })
+      ),
+    };
+    const values = (rowValues: string[]) => rowValues.map((VarCharValue) => ({ VarCharValue }));
+    const invocationRows = {
+      ResultSet: {
+        Rows: [
+          invocationHeader,
+          {
+            Data: values([
+              'arn:aws:iam::111122223333:role/Baseline',
+              '2026-08-05',
+              '1',
+              'amazon.titan-text',
+              '2026-08-05T01:00:00Z',
+              '2026-08-05T02:00:00Z',
+            ]),
+          },
+          {
+            Data: values([
+              'arn:aws:iam::111122223333:role/AgentRunner',
+              '2026-09-09',
+              '480',
+              'anthropic.claude-3-sonnet',
+              '2026-09-09T01:00:00Z',
+              '2026-09-09T02:00:00Z',
+            ]),
+          },
+        ],
+      },
+    };
+    const emptyResults = { ResultSet: { Rows: [] } };
+    const athenaSend = athena([
+      { ResultSet: { Rows: [header, row(0)] } },
+      emptyResults,
+      emptyResults,
+      emptyResults,
+      emptyResults,
+      emptyResults,
+      emptyResults,
+      invocationRows,
+    ]);
+    type AnomalyWriteBatch = {
+      nodes: Array<{ properties: Record<string, unknown> }>;
+      reconcile?: unknown;
+    };
+    const writeAnomalies = jest.fn(async (batch: AnomalyWriteBatch) => ({
+      written: batch.nodes.length,
+    }));
+
+    const result = await analyzeCloudTrail(
+      {},
+      { ...dependencies(athenaSend, jest.fn().mockResolvedValue({})), writeAnomalies },
+      {
+        ...environment,
+        GRAPH_WRITER_FUNCTION_NAME: 'graph-writer-fn',
+        MODEL_INVOCATION_LOGS_TABLE: 'model_invocation_logs',
+      }
+    );
+
+    expect(result.anomalies).toBe(1);
+    const nodeBatches = writeAnomalies.mock.calls
+      .map((call) => call[0])
+      .filter((batch) => batch.nodes.length > 0);
+    expect(nodeBatches).toHaveLength(1);
+    expect(nodeBatches[0].nodes[0].properties).toMatchObject({
+      anomaly_type: 'AI_INVOCATION_FIRST_USE',
+      principal_arn: 'arn:aws:iam::111122223333:role/AgentRunner',
+      event_count: 480,
+      source_ip: '',
+      basis: 'baseline',
+    });
+    expect(nodeBatches[0].nodes[0].properties.detail).toContain('anthropic.claude-3-sonnet');
+
+    const startedQueries = athenaSend.mock.calls.filter(
+      ([command]) => command instanceof StartQueryExecutionCommand
+    );
+    expect(startedQueries).toHaveLength(8);
+    const invocationQuery = startedQueries[7][0] as StartQueryExecutionCommand;
+    expect(invocationQuery.input.QueryString).toContain('model_invocation_logs');
+  });
+
+  it('skips the invocation input when the table is not configured', async () => {
+    const emptyResults = { ResultSet: { Rows: [] } };
+    const athenaSend = athena([
+      { ResultSet: { Rows: [header, row(0)] } },
+      emptyResults,
+      emptyResults,
+      emptyResults,
+      emptyResults,
+      emptyResults,
+      emptyResults,
+    ]);
+    const writeAnomalies = jest.fn(async () => ({ written: 0 }));
+
+    const result = await analyzeCloudTrail(
+      {},
+      { ...dependencies(athenaSend, jest.fn().mockResolvedValue({})), writeAnomalies },
+      { ...environment, GRAPH_WRITER_FUNCTION_NAME: 'graph-writer-fn' }
+    );
+
+    expect(result.anomalies).toBe(0);
+    const startedQueries = athenaSend.mock.calls.filter(
+      ([command]) => command instanceof StartQueryExecutionCommand
+    );
+    expect(startedQueries).toHaveLength(7);
+  });
+});

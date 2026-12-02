@@ -28,6 +28,13 @@ locals {
     var.flow_logs_organization_id,
   ]))
 
+  # The optional Bedrock model-invocation input: the operator's invocation-log
+  # folder, catalogued in the same database as the trail so the analyzer reuses
+  # its workgroup.
+  model_invocation_logs_enabled = local.cloudtrail_enabled && var.model_invocation_logs_s3_uri != ""
+  model_invocation_logs_uri     = local.model_invocation_logs_enabled ? "${trimsuffix(var.model_invocation_logs_s3_uri, "/")}/" : ""
+  model_invocation_logs_bucket  = local.model_invocation_logs_enabled ? split("/", trimprefix(var.model_invocation_logs_s3_uri, "s3://"))[0] : ""
+
   # Standard VPC flow-log v5 default fields (space-delimited, 14 groups). The
   # second group (account-id) is skipped: account_id is a partition key, so the
   # RegexSerDe output format maps the remaining groups to the columns.
@@ -259,6 +266,93 @@ resource "aws_glue_catalog_table" "cloudtrail_logs" {
         name = columns.value.name
         type = columns.value.type
       }
+    }
+  }
+}
+
+# Optional: the operator's Bedrock model invocation logs (S3 JSON Lines under
+# the AWSLogs/BedrockModelInvocationLogs prefix Bedrock writes, per Region and
+# hour), for the analyzer's per-principal invocation baselines. Created only
+# when model_invocation_logs_s3_uri is set alongside cloudtrail_logs_bucket.
+# The table declares metadata columns only — prompt and response bodies never
+# reach the analyzer's queries.
+resource "aws_glue_catalog_table" "model_invocation_logs" {
+  count         = local.model_invocation_logs_enabled ? 1 : 0
+  name          = "model_invocation_logs"
+  database_name = aws_glue_catalog_database.cloudtrail[0].name
+  table_type    = "EXTERNAL_TABLE"
+
+  parameters = {
+    EXTERNAL                            = "TRUE"
+    classification                      = "json"
+    "projection.enabled"                = "true"
+    "projection.datehour.type"          = "date"
+    "projection.datehour.range"         = "2024/01/01/00,NOW"
+    "projection.datehour.format"        = "yyyy/MM/dd/HH"
+    "projection.datehour.interval"      = "1"
+    "projection.datehour.interval.unit" = "HOURS"
+    "storage.location.template"         = "${local.model_invocation_logs_uri}$${datehour}"
+  }
+
+  partition_keys {
+    name = "datehour"
+    type = "string"
+  }
+
+  storage_descriptor {
+    location      = local.model_invocation_logs_uri
+    input_format  = "org.apache.hadoop.mapred.TextInputFormat"
+    output_format = "org.apache.hadoop.hive.ql.io.HiveIgnoreKeyTextOutputFormat"
+
+    ser_de_info {
+      name                  = "model-invocation-logs"
+      serialization_library = "org.openx.data.jsonserde.JsonSerDe"
+      parameters            = { "serialization.format" = "1" }
+    }
+
+    columns {
+      name = "schemaType"
+      type = "string"
+    }
+
+    columns {
+      name = "schemaVersion"
+      type = "string"
+    }
+
+    columns {
+      name = "timestamp"
+      type = "string"
+    }
+
+    columns {
+      name = "accountId"
+      type = "string"
+    }
+
+    columns {
+      name = "region"
+      type = "string"
+    }
+
+    columns {
+      name = "requestId"
+      type = "string"
+    }
+
+    columns {
+      name = "operation"
+      type = "string"
+    }
+
+    columns {
+      name = "modelId"
+      type = "string"
+    }
+
+    columns {
+      name = "identity"
+      type = "struct<arn:string>"
     }
   }
 }

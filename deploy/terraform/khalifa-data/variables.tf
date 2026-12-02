@@ -212,6 +212,17 @@ variable "cloudtrail_logs_kms_key_arn" {
   default     = ""
 }
 
+variable "model_invocation_logs_s3_uri" {
+  description = "Optional s3:// URI of the Bedrock model invocation logs folder (for example s3://bucket/AWSLogs/111122223333/BedrockModelInvocationLogs/us-east-1/). Empty keeps the optional model-invocation input off. Requires cloudtrail_logs_bucket: the analyzer reuses the CloudTrail Athena database and workgroup."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.model_invocation_logs_s3_uri == "" || can(regex("^s3://[A-Za-z0-9._-]+(/.*)?$", var.model_invocation_logs_s3_uri))
+    error_message = "model_invocation_logs_s3_uri must be empty or an s3:// URI."
+  }
+}
+
 variable "threat_intel_list_bucket" {
   description = "S3 bucket holding the customer's threat-intel lists. Empty leaves the importer without a bucket grant; the URIs still configure the CronJob."
   type        = string

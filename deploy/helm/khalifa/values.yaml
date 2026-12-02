@@ -122,6 +122,7 @@ config:
   athenaDatabase: ''
   athenaWorkgroup: ''
   athenaResultsLocation: ''
+  modelInvocationLogsTable: ''
   analysisDays: 90
   canaryPrincipalArns: []
   # AI principals whose Bedrock/SageMaker usage is sanctioned, as IAM user or

@@ -175,6 +175,77 @@ export async function getShadowAiAnomalies(req: Request, res: Response): Promise
   }
 }
 
+export const INVOCATION_DEFAULT_LIMIT = 50;
+const INVOCATION_MAX_LIMIT = 200;
+
+// Model-invocation baselines: per-principal invocation-volume deviations from
+// the optional Bedrock invocation-log input. The coverage block is explicit —
+// rows exist only while the operator enabled invocation logging and wired its
+// S3 location, so an empty list means "not recorded", never "none happened".
+export async function getInvocationAnomalies(req: Request, res: Response): Promise<void> {
+  try {
+    const limit = parseBoundedInteger(
+      req.query.limit,
+      INVOCATION_DEFAULT_LIMIT,
+      1,
+      INVOCATION_MAX_LIMIT,
+      'limit'
+    );
+    const [vertices, lastObservedAt] = await Promise.all([
+      neptuneClient.listInvocationAnomalies(limit),
+      neptuneClient.lastCloudTrailAnomalyObservedAt(),
+    ]);
+
+    const anomalies = vertices.map((vertex) => {
+      const properties = vertex.properties ?? {};
+      return {
+        arn: vertex.id,
+        anomalyType: text(properties.anomaly_type),
+        principalArn: text(properties.principal_arn),
+        accountId: text(properties.account_id),
+        eventCount: typeof properties.event_count === 'number' ? properties.event_count : null,
+        firstSeen: text(properties.first_seen),
+        lastSeen: text(properties.last_seen),
+        detail: text(properties.detail),
+        baselineMean:
+          typeof properties.baseline_mean === 'number' ? properties.baseline_mean : null,
+        baselineDays:
+          typeof properties.baseline_days === 'number' ? properties.baseline_days : null,
+        deviation: typeof properties.deviation === 'number' ? properties.deviation : null,
+        observedAt: text(properties.source_updated_at),
+      };
+    });
+
+    const ageHours =
+      lastObservedAt && Number.isFinite(Date.parse(lastObservedAt))
+        ? (Date.now() - Date.parse(lastObservedAt)) / 3_600_000
+        : null;
+
+    res.json({
+      anomalies,
+      coverage: {
+        source: 'model-invocation-logs',
+        windowDays: 7,
+        baselineDays: 30,
+        detail:
+          'Per-principal invocation-volume baselines from operator-enabled Bedrock model invocation logs (S3, catalogued by the deploy module). The input is off unless the deployment sets model_invocation_logs_s3_uri and the CloudTrail analyzer runs, so an empty list means "not recorded", never "none happened". The Glue catalogue omits prompt and response bodies by design.',
+        lastAnomalyObservedAt: lastObservedAt,
+        freshness: freshnessFor(ageHours),
+      },
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('limit must be')) {
+      res.status(400).json({ code: 'BAD_REQUEST', message: error.message });
+      return;
+    }
+    console.error('Error listing invocation anomalies:', error);
+    res.status(500).json({
+      code: 'INTERNAL_ERROR',
+      message: 'Failed to list invocation anomalies',
+    });
+  }
+}
+
 export async function getAiAgent(
   req: Request<{ arn: string | string[] }>,
   res: Response

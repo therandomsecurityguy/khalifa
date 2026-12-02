@@ -35,6 +35,7 @@ import type {
   Severity,
   SeverityStatusCounts,
   ShadowAiResponse,
+  InvocationAnomaliesResponse,
   AiUseCase,
   AiUseCaseCoverage,
   RiskRegisterEntry,
@@ -469,6 +470,13 @@ export function getAiShadow(
   options: RequestOptions = {}
 ): Promise<ShadowAiResponse> {
   return request(`/ai/shadow${queryString(params)}`, options);
+}
+
+export function getAiInvocationAnomalies(
+  params: { limit?: number } = {},
+  options: RequestOptions = {}
+): Promise<InvocationAnomaliesResponse> {
+  return request(`/ai/invocation-anomalies${queryString(params)}`, options);
 }
 
 export function getAiUseCases(

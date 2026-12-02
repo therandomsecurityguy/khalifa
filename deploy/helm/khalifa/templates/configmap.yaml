@@ -47,6 +47,7 @@ data:
   ATHENA_DATABASE: {{ .Values.config.athenaDatabase | quote }}
   ATHENA_WORKGROUP: {{ .Values.config.athenaWorkgroup | quote }}
   ATHENA_RESULTS_S3_LOCATION: {{ .Values.config.athenaResultsLocation | quote }}
+  MODEL_INVOCATION_LOGS_TABLE: {{ .Values.config.modelInvocationLogsTable | quote }}
   ANALYSIS_DAYS: {{ .Values.config.analysisDays | quote }}
   CANARY_PRINCIPAL_ARNS: {{ join "," .Values.config.canaryPrincipalArns | quote }}
   AI_PRINCIPAL_ALLOWLIST: {{ join "," .Values.config.aiPrincipalAllowlist | quote }}
