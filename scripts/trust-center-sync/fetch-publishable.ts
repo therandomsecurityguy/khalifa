@@ -4,6 +4,7 @@ import type {
   PublishableResponse,
   PublishableRequirement,
   PublishableStatus,
+  PublishableSubprocessor,
   PublishedFramework,
 } from './types';
 
@@ -139,7 +140,67 @@ export function parsePublishableResponse(body: unknown): PublishableResponse {
     maxAgeHours = record.maxAgeHours as number;
   }
 
-  return { status, generatedAt, requirements, mappedFrameworks, maxAgeHours };
+  let subprocessors: PublishableSubprocessor[] | undefined;
+  if (record.subprocessors !== undefined) {
+    if (!Array.isArray(record.subprocessors)) {
+      throw new Error('publishable endpoint payload has a malformed subprocessors list');
+    }
+    subprocessors = record.subprocessors.map((entry, index) => {
+      if (!entry || typeof entry !== 'object') {
+        throw new Error(`subprocessor ${index} is not an object`);
+      }
+      const item = entry as Record<string, unknown>;
+      const name = subprocessorField(item, 'name', index);
+      const purpose = subprocessorField(item, 'purpose', index);
+      const location = subprocessorField(item, 'location', index);
+      let dpaUrl: string | undefined;
+      if (item.dpaUrl !== undefined) {
+        if (typeof item.dpaUrl !== 'string') {
+          throw new Error(`subprocessor ${index} has a non-string dpaUrl`);
+        }
+        let parsed: URL;
+        try {
+          parsed = new URL(item.dpaUrl);
+        } catch {
+          throw new Error(`subprocessor ${index} has an invalid dpaUrl`);
+        }
+        if (parsed.protocol !== 'https:') {
+          throw new Error(`subprocessor ${index} dpaUrl must use https`);
+        }
+        dpaUrl = item.dpaUrl;
+      }
+      return { name, purpose, location, ...(dpaUrl ? { dpaUrl } : {}) };
+    });
+  }
+
+  let subprocessorsLastUpdated: string | undefined;
+  if (record.subprocessorsLastUpdated !== undefined) {
+    if (
+      typeof record.subprocessorsLastUpdated !== 'string' ||
+      !Number.isFinite(Date.parse(record.subprocessorsLastUpdated))
+    ) {
+      throw new Error('publishable endpoint returned an invalid subprocessorsLastUpdated');
+    }
+    subprocessorsLastUpdated = record.subprocessorsLastUpdated;
+  }
+
+  return {
+    status,
+    generatedAt,
+    requirements,
+    mappedFrameworks,
+    ...(maxAgeHours !== undefined ? { maxAgeHours } : {}),
+    ...(subprocessors !== undefined ? { subprocessors } : {}),
+    ...(subprocessorsLastUpdated ? { subprocessorsLastUpdated } : {}),
+  };
+}
+
+function subprocessorField(item: Record<string, unknown>, field: string, index: number): string {
+  const value = item[field];
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new Error(`subprocessor ${index} is missing ${field}`);
+  }
+  return value;
 }
 
 function textField(item: Record<string, unknown>, field: string, index: number | string): string {

@@ -35,7 +35,12 @@ Outputs, written atomically only when the record is `OK`:
   control domain tagged by
   `framework`. Same shape as the
   public Fimil trust-center schema, so the output stays portable; the site's
-  hand-edited `trust-center/site.config.json` keeps company, contact, and theme
+  hand-edited `trust-center/site.config.json` keeps company, contact, and theme.
+  When the vendor-register feed is enabled (`VENDOR_REGISTER_TABLE`), the
+  fragment also carries `subprocessors` + `subprocessorsLastUpdated` — strictly
+  re-projected onto the four disclosure fields (name, purpose, location, https
+  DPA link) — and those entries replace the site-config list downstream; an
+  absent feed keeps it, an empty one renders the explicit "None"
 - `build-meta.json` — generated-at timestamp, source record freshness
   (`recordGeneratedAt`, `recordAgeHours`), the API's published staleness window
   (`maxAgeHours`, absent on older endpoints — a warning is logged and the page

@@ -493,7 +493,11 @@ Or locally: `npm run trust-center:sync` (API envs) then
 
 Site customization lives in `trust-center/site.config.json` (company name,
 security email, links, accent color, footer note). Framework and control
-statuses are generated and never hand-edited.
+statuses are generated and never hand-edited. Subprocessors are generated too
+once `VENDOR_REGISTER_TABLE` is wired to the vendor register: flag vendors in
+`/vendors` (purpose and location required), and migrate any manual
+`site.config.json` subprocessors into the register before the first sync after
+upgrading — an empty feed renders an explicit "None".
 
 It fails closed: a `STALE`/`MISSING` reconciliation record, an HTTP/auth error,
 or a malformed payload leaves the previous configuration in place and fails the
@@ -546,7 +550,8 @@ at `GET /compliance/reconciliation/publishable`.
    nothing (the previous deployment stays live).
 9. Optional extras: a status-page link
    (`site.config.json` → `monitoring.statusPageUrl`), public documents,
-   subprocessors, FAQs, and the questionnaire answer sheet (published
+   subprocessors (fed by the vendor register when `VENDOR_REGISTER_TABLE` is
+   wired), FAQs, and the questionnaire answer sheet (published
    automatically as `/questionnaire.json`).
 
 If the workflow was skipped, `TRUST_CENTER_PROJECT` is unset. If the page looks

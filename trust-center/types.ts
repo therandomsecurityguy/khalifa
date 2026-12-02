@@ -29,12 +29,7 @@ export interface SiteConfig {
   /** What this deployment actually does, one short paragraph each. */
   practices?: string[];
   /** Vendors that process data for this deployment; render "None" when empty. */
-  subprocessors?: Array<{
-    name: string;
-    purpose: string;
-    location: string;
-    dpaUrl?: string;
-  }>;
+  subprocessors?: SubprocessorEntry[];
   subprocessorsLastUpdated?: string;
   /** Public documents (privacy policy, DPA, ...). Request-only entries use requestEmail. */
   documents?: Array<{
@@ -54,6 +49,14 @@ export interface SiteConfig {
 
 export type ControlStatus = 'implemented' | 'partial' | 'planned';
 export type FrameworkStatus = 'certified' | 'in-progress' | 'planned';
+
+/** One public subprocessor disclosure entry. */
+export type SubprocessorEntry = {
+  name: string;
+  purpose: string;
+  location: string;
+  dpaUrl?: string;
+};
 
 /** The generated sections, as written by scripts/trust-center-sync. */
 export interface GeneratedConfig {
@@ -86,6 +89,13 @@ export interface GeneratedConfig {
     horizonDays: number;
     projectedValue: number;
   }>;
+  /**
+   * Public subprocessors from the vendor register feed. When present — even
+   * empty — they replace the hand-maintained site-config list; when absent the
+   * site-config list stays.
+   */
+  subprocessors?: SubprocessorEntry[];
+  subprocessorsLastUpdated?: string;
 }
 
 export interface BuildMeta {

@@ -70,6 +70,21 @@ export interface PublishableResponse {
   maxAgeHours?: number;
   /** Only present while status is OK; absent when trends are unreadable. */
   projections?: PublishableProjection[];
+  /**
+   * The vendor-register subprocessor feed, only while status is OK and the
+   * deployment wires the register. Present (even empty) replaces the
+   * hand-maintained site-config list; absent keeps it.
+   */
+  subprocessors?: PublishableSubprocessor[];
+  subprocessorsLastUpdated?: string;
+}
+
+/** The four disclosure fields of a public subprocessor entry. */
+export interface PublishableSubprocessor {
+  name: string;
+  purpose: string;
+  location: string;
+  dpaUrl?: string;
 }
 
 export type TrustControlStatus = 'implemented' | 'partial' | 'planned';
@@ -99,6 +114,12 @@ export interface TrustConfigFragment {
   }>;
   /** Posture transitions since the previous publish, newest first. */
   changelog?: ChangelogEntry[];
+  /**
+   * Public subprocessor disclosure from the vendor register. Present (even
+   * empty) replaces the site-config list downstream; absent falls back to it.
+   */
+  subprocessors?: PublishableSubprocessor[];
+  subprocessorsLastUpdated?: string;
   /**
    * Direction of the posture series, only while the record is OK. Labels are
    * fixed strings chosen here (never taken from the API response), so the

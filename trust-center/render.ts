@@ -46,6 +46,20 @@ export function renderSite(
   const generatedAt = meta?.generatedAt ?? now.toISOString();
   const recordAt = meta?.source?.recordGeneratedAt ?? null;
 
+  // The vendor-register feed, when the sync wrote one (even empty), is the
+  // authoritative public list; the hand-maintained site-config list remains
+  // for deployments that do not run the register.
+  const subprocessors =
+    generated.subprocessors !== undefined
+      ? {
+          subprocessors: generated.subprocessors,
+          subprocessorsLastUpdated: generated.subprocessorsLastUpdated,
+        }
+      : {
+          subprocessors: config.subprocessors,
+          subprocessorsLastUpdated: config.subprocessorsLastUpdated,
+        };
+
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -68,7 +82,7 @@ ${frameworks.map((framework) => renderFramework(framework)).join('\n')}
 ${renderControlsGrouped(frameworks, controls)}
 ${renderPractices(config)}
 ${renderDocuments(config, assets)}
-${renderSubprocessors(config)}
+${renderSubprocessors(subprocessors)}
 ${renderChangelog(generated.changelog)}
 ${renderProjections(generated.projections)}
 ${renderProvenance(generatedAt, recordAt, config.monitoring, meta?.source?.maxAgeHours)}
@@ -251,7 +265,9 @@ ${questionnaire ? '    <li><a href="./questionnaire.json">Download the security 
 </section>`;
 }
 
-function renderSubprocessors(config: SiteConfig): string {
+function renderSubprocessors(
+  config: Pick<SiteConfig, 'subprocessors' | 'subprocessorsLastUpdated'>
+): string {
   if (config.subprocessors === undefined) return '';
   const subprocessors = config.subprocessors;
   const updated = config.subprocessorsLastUpdated?.trim();

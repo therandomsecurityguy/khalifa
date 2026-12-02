@@ -235,3 +235,48 @@ describe('runSync', () => {
     );
   });
 });
+
+describe('runSync: vendor register feed', () => {
+  let outDir: string;
+
+  beforeEach(() => {
+    outDir = mkdtempSync(join(tmpdir(), 'trust-center-sync-'));
+  });
+
+  afterEach(() => {
+    rmSync(outDir, { recursive: true, force: true });
+  });
+
+  it('writes the subprocessor feed into the generated config', async () => {
+    await withServer(
+      {
+        ...okPayload,
+        subprocessors: [
+          {
+            name: 'Acme Cloud',
+            purpose: 'Hosting',
+            location: 'US',
+            dpaUrl: 'https://example.com/dpa',
+          },
+        ],
+        subprocessorsLastUpdated: '2026-06-01T00:00:00.000Z',
+      },
+      200,
+      async (apiUrl) => {
+        await runSync(environment(apiUrl, outDir), {
+          now: () => new Date('2026-10-16T12:00:00.000Z'),
+        });
+        const config = JSON.parse(readFileSync(join(outDir, 'trust.config.json'), 'utf8'));
+        expect(config.subprocessors).toEqual([
+          {
+            name: 'Acme Cloud',
+            purpose: 'Hosting',
+            location: 'US',
+            dpaUrl: 'https://example.com/dpa',
+          },
+        ]);
+        expect(config.subprocessorsLastUpdated).toBe('2026-06-01T00:00:00.000Z');
+      }
+    );
+  });
+});

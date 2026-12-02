@@ -26,21 +26,22 @@ npx serve trust-center/dist
 `site.config.json` is deployment-owned. All fields are optional except
 `company.name`:
 
-| Field                                                 | Renders                                                                                                                                                                                   |
-| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `company.name` / `securityEmail` / `website`          | header and contact section; a set email also emits `/.well-known/security.txt`                                                                                                            |
-| `links`                                               | footer links                                                                                                                                                                              |
-| `theme.primary`, `footerNote`, `title`, `description` | presentation                                                                                                                                                                              |
-| `monitoring`                                          | the Continuous monitoring section: `assessmentCadence`, `publishCadence`, optional `staleAfterHours` (must match the API's published window or the build fails), optional `statusPageUrl` |
-| `practices`                                           | Security practices bullets                                                                                                                                                                |
-| `subprocessors` + `subprocessorsLastUpdated`          | Subprocessors list (an empty array renders an explicit "None")                                                                                                                            |
-| `documents`                                           | Documents list; a `url` links, a `requestEmail` renders a request-access mailto                                                                                                           |
-| `faqs`                                                | Frequently asked questions                                                                                                                                                                |
-| `securityTxt.expiresDays` / `policyUrl`               | RFC 9116 security.txt fields (emitted only with a security email)                                                                                                                         |
+| Field                                                 | Renders                                                                                                                                                                                                                   |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `company.name` / `securityEmail` / `website`          | header and contact section; a set email also emits `/.well-known/security.txt`                                                                                                                                            |
+| `links`                                               | footer links                                                                                                                                                                                                              |
+| `theme.primary`, `footerNote`, `title`, `description` | presentation                                                                                                                                                                                                              |
+| `monitoring`                                          | the Continuous monitoring section: `assessmentCadence`, `publishCadence`, optional `staleAfterHours` (must match the API's published window or the build fails), optional `statusPageUrl`                                 |
+| `practices`                                           | Security practices bullets                                                                                                                                                                                                |
+| `subprocessors` + `subprocessorsLastUpdated`          | Subprocessors list (an empty array renders an explicit "None"); when the vendor-register feed writes them into `trust.config.json` they replace this list — present, even empty — and the site-config entries are ignored |
+| `documents`                                           | Documents list; a `url` links, a `requestEmail` renders a request-access mailto                                                                                                                                           |
+| `faqs`                                                | Frequently asked questions                                                                                                                                                                                                |
+| `securityTxt.expiresDays` / `policyUrl`               | RFC 9116 security.txt fields (emitted only with a security email)                                                                                                                                                         |
 
 Everything posture-related comes from the generated files and is never
 hand-edited: `trust.config.json` (framework cards, grouped controls, posture
-changelog, series projections), `build-meta.json` (monitoring statement),
+changelog, series projections, and the subprocessors feed when the register is
+configured), `build-meta.json` (monitoring statement),
 `questionnaire.json`
 (downloadable answer sheet, linked from Documents), and `posture-state.json`
 (published so the next sync can compute the changelog).
