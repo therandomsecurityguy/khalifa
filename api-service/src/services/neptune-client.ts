@@ -464,6 +464,24 @@ export class NeptuneClient {
     return results.filter(isRawMap).map(extractVertex);
   }
 
+  // Active model-invocation baselines: per-principal invocation-volume
+  // deviations from the optional Bedrock invocation-log input. Same reconcile
+  // scope as the CloudTrail anomalies, so a present vertex means the deviation
+  // held in the last analyzer run.
+  async listInvocationAnomalies(limit: number): Promise<GraphVertex[]> {
+    const results = await this.executeTraversal((g) =>
+      g
+        .V()
+        .hasLabel('CloudTrailAnomaly')
+        .has('anomaly_type', P.within('AI_INVOCATION_VOLUME_SPIKE', 'AI_INVOCATION_FIRST_USE'))
+        .order()
+        .by(t.id)
+        .limit(limit)
+        .elementMap()
+    );
+    return results.filter(isRawMap).map(extractVertex);
+  }
+
   // When the analyzer last recorded any anomaly (the vertex carries the run's
   // observed time as source_updated_at). It writes vertices only for what it
   // finds, so null means "no marker", not "clean".

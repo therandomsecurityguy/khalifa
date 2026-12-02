@@ -125,6 +125,7 @@ output "helm_values" {
       athenaDatabase              = local.cloudtrail_enabled ? aws_glue_catalog_database.cloudtrail[0].name : ""
       athenaWorkgroup             = local.cloudtrail_enabled ? aws_athena_workgroup.cloudtrail[0].name : ""
       athenaResultsLocation       = local.athena_results_location
+      modelInvocationLogsTable    = local.model_invocation_logs_enabled ? aws_glue_catalog_table.model_invocation_logs[0].name : ""
       analysisDays                = var.analysis_days
       dspmScanMode                = var.dspm_scan_mode
       macieEnabled                = var.macie_enabled

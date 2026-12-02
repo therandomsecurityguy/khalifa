@@ -637,6 +637,28 @@ resource "aws_iam_role_policy" "cloudtrail_analyzer" {
           Action   = ["kms:Decrypt"]
           Resource = [var.flow_logs_kms_key_arn]
         },
+      ] : [],
+      local.model_invocation_logs_enabled ? [
+        {
+          Sid    = "ModelInvocationLogsCatalog"
+          Effect = "Allow"
+          Action = [
+            "glue:GetPartition",
+            "glue:GetPartitions",
+            "glue:GetTable",
+          ]
+          Resource = [
+            "arn:aws:glue:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:catalog",
+            aws_glue_catalog_database.cloudtrail[0].arn,
+            aws_glue_catalog_table.model_invocation_logs[0].arn,
+          ]
+        },
+        {
+          Sid      = "ModelInvocationLogsBucket"
+          Effect   = "Allow"
+          Action   = ["s3:GetBucketLocation", "s3:GetObject", "s3:ListBucket"]
+          Resource = ["arn:aws:s3:::${local.model_invocation_logs_bucket}", "arn:aws:s3:::${local.model_invocation_logs_bucket}/*"]
+        },
       ] : []
     )
   })

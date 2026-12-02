@@ -16,7 +16,9 @@ export type AnomalyType =
   | 'CANARY_USED'
   | 'NEW_API_FOR_PRINCIPAL'
   | 'UNUSUAL_HOUR_ACTIVITY'
-  | 'SHADOW_AI_USAGE';
+  | 'SHADOW_AI_USAGE'
+  | 'AI_INVOCATION_VOLUME_SPIKE'
+  | 'AI_INVOCATION_FIRST_USE';
 
 export interface AnomalyRecord {
   type: AnomalyType;

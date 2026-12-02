@@ -115,6 +115,9 @@ release will roll back, which is safe but noisy.
 - **CloudTrail analyzer**: `cloudtrail_logs_bucket`, `cloudtrail_organization_id`,
   `cloudtrail_logs_kms_key_arn`. Confirm the trail owner has allowed the
   analyzer role before unsuspending the CronJob.
+- **Model invocation logging** (optional analyzer input): `model_invocation_logs_s3_uri`
+  plus a chart re-deploy so `MODEL_INVOCATION_LOGS_TABLE` reaches the
+  ConfigMap; off while unset. Runbook in `OPERATIONAL.md`.
 - **CIS reconciliation**: `securityhub_reader_role_arn` (audit account,
   read-only). Required before any trust-center publishing.
 - **Canaries / DSPM allowlist**: `ENABLE_CANARIES`, `dspm_bucket_allowlist`.

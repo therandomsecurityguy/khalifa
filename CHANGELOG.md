@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Model-invocation-log baselines
+
+### Added
+
+- **Per-principal invocation-volume baselines** (roadmap layer 2, runtime/behavioural visibility — the first slice of the model-invocation-log item): the CloudTrail analyzer gains an optional input over operator-enabled Bedrock model invocation logs in S3. When `model_invocation_logs_s3_uri` is set, the deploy module creates a Glue table over the invocation-log folder (date-hour partition projection, metadata columns only — prompt and response bodies never reach the analyzer's queries), grants the analyzer role its read permissions, and ships `MODEL_INVOCATION_LOGS_TABLE` through the chart; unset keeps the input off. The analyzer baselines each principal's daily invocation count over 7 days against the 30 before it (mean + 3 standard deviations with a volume floor; cold-start floor of 100/day) and records `AI_INVOCATION_FIRST_USE` when a zero-baseline principal crosses the floor and `AI_INVOCATION_VOLUME_SPIKE` otherwise, with the models seen in the anomaly's detail — expired by the same reconcile as every other analyzer finding. `GET /ai/invocation-anomalies` serves the active rows with an explicit source/coverage statement (an empty list means "not recorded", never "none happened"), and `/ai/shadow` renders them in a **Model-invocation baselines** card. Enablement runbook in `OPERATIONAL.md`. Deliberately not in this slice: failed/denied invocation counts and guardrail interventions (the invocation-log field set for those needs verification before being cited), rule coverage, and MCP exposure.
+
 ## [Unreleased] - Vendor register to trust-center subprocessors feed
 
 ### Added
