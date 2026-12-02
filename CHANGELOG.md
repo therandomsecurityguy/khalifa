@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Remediation snippets per issue
+
+### Added
+
+- **Deterministic remediation snippets per issue** (roadmap §5.6): `GET /issues/:id` now carries `remediation` — a curated, per-rule set of AWS CLI / Terraform snippets rendered from the issue's own resources where an identifier can be derived safely (`IamUser`, `AccessKey`, `SecurityGroup`, `S3Bucket`, `RdsInstance`, `KmsKey`, `EksCluster`, `Vpc`, `Ec2Instance`, `LambdaFunction`, `AiNotebook`, `AiAgent`), with explicit `<placeholder>`s otherwise. Substituted values pass a conservative allowlist first, so a resource name can never smuggle shell metacharacters, quotes, or whitespace into a command — hostile values fall back to placeholders (pin-tested). Eighteen rules have curated snippets (RULE-002, -007, -008, -011, -013, -014, -015, -017, -019, -024, -025, -026, -027, -028, -031, -038, -039, -040) with the golden coverage list pinned in `remediation.test.ts`; stateful or judgement-heavy rules keep the one-line hint and no commands rather than inventing one. The issue page shows a **Remediation snippets** card (per-snippet copy buttons) next to the existing fix simulation, which stays the tool for ranking attack-path hops. Advisory only — nothing is ever applied by Khalifa, and auto-ticketing remains gated by `/rules/quality`.
+
 ## [Unreleased] - NIST CSF 2.0 mapped framework
 
 ### Added

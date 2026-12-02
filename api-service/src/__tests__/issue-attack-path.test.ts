@@ -9,6 +9,7 @@ const getTrustedPrincipals = jest.fn();
 jest.mock('@khalifa/risk-engine', () => ({
   DynamoDBIssueRepository: jest.fn().mockImplementation(() => ({ getIssueById })),
   PostureTrendStore: jest.fn(),
+  buildIssueRemediation: jest.fn(() => ({ note: 'Advisory only.', snippets: [] })),
 }));
 jest.mock('../services/api-dependencies', () => ({
   getApiNeptuneClient: () => ({ getResource, getResources, getTrustedPrincipals }),

@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import {
   DynamoDBIssueRepository,
+  buildIssueRemediation,
   issueSlo,
   PostureTrendStore,
   type IssueListQuery,
@@ -170,6 +171,7 @@ export async function getIssue(req: Request<{ id: string }>, res: Response): Pro
     const response: IssueDetailResponse = {
       ...issue,
       ...(issue.status === 'open' ? { slo: issueSlo(issue) } : {}),
+      remediation: buildIssueRemediation(issue.ruleId, issue.resourcesInvolved),
       attackPath: {
         nodes: attackPathNodes,
         edges: attackPathEdges,
