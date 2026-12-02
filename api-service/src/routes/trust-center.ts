@@ -12,6 +12,7 @@ import {
   type ReconciliationStore,
 } from '@khalifa/risk-engine';
 import { buildForecast } from '../services/trend-forecast';
+import { VendorRegisterStore, type VendorRegisterEntry } from '../services/vendor-register-store';
 import type { TrendPoint } from '../types';
 
 // The compliance CronJob reconciles every 4 hours. A record older than a day
@@ -53,6 +54,17 @@ export interface PublishableProjection {
   note?: string;
 }
 
+// The vendor register feeds the public subprocessor list. Only flagged,
+// non-terminated vendors publish, and only the disclosure fields leave Khalifa:
+// name, purpose, location, and an https DPA link. Owner, data classes, renewal
+// dates, statuses, and ids stay internal.
+export interface PublishableSubprocessor {
+  name: string;
+  purpose: string;
+  location: string;
+  dpaUrl?: string;
+}
+
 export interface PublishableResponse {
   // OK only when the latest record is OK and fresh. Anything else lists nothing.
   status: 'OK' | 'STALE' | 'MISSING';
@@ -63,6 +75,14 @@ export interface PublishableResponse {
   maxAgeHours: number;
   /** Only present while status is OK; absent when trends are unreadable. */
   projections?: PublishableProjection[];
+  /**
+   * Only present while status is OK and the vendor register feed is enabled
+   * (VENDOR_REGISTER_TABLE configured). An empty array means "readable and
+   * nothing flagged", never "unreadable" — an unreadable register fails the
+   * response instead.
+   */
+  subprocessors?: PublishableSubprocessor[];
+  subprocessorsLastUpdated?: string;
 }
 
 const PROJECTION_METRICS: PublishableProjection['metric'][] = [
@@ -198,6 +218,72 @@ export function setTrendStoreForTests(s: PostureTrendStore | null): void {
   trends = s ?? undefined;
 }
 
+let vendors: VendorRegisterStore | null = null;
+// Tests pin the feed explicitly; undefined means "decide from the environment".
+let vendorStoreOverride: VendorRegisterStore | null | undefined;
+
+function vendorFeed(): VendorRegisterStore | null {
+  if (vendorStoreOverride !== undefined) return vendorStoreOverride;
+  // The feed is enabled exactly when the deployment wires the table; an
+  // install without the register keeps its site-config subprocessors.
+  const table = process.env.VENDOR_REGISTER_TABLE?.trim();
+  if (!table) return null;
+  vendors ??= new VendorRegisterStore(table);
+  return vendors;
+}
+
+export function setVendorStoreForTests(s: VendorRegisterStore | null): void {
+  vendorStoreOverride = s;
+}
+
+// Deterministic public projection of the register: flagged, non-terminated
+// vendors only, name-sorted, four fields, and a "last updated" that is the
+// newest register edit among the published rows.
+export function publishableSubprocessors(vendors: VendorRegisterEntry[]): {
+  subprocessors: PublishableSubprocessor[];
+  subprocessorsLastUpdated?: string;
+} {
+  const published = vendors.filter(
+    (vendor) => vendor.subprocessor && vendor.status !== 'terminated'
+  );
+  const subprocessors = published
+    .map((vendor) => ({
+      name: vendor.name,
+      purpose: vendor.purpose,
+      location: vendor.location,
+      ...(vendor.dpaUrl ? { dpaUrl: vendor.dpaUrl } : {}),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'en'));
+  const newest = published
+    .map((vendor) => vendor.updatedAt)
+    .filter((value) => Number.isFinite(Date.parse(value)))
+    .sort()
+    .pop();
+  return {
+    subprocessors,
+    ...(newest ? { subprocessorsLastUpdated: newest } : {}),
+  };
+}
+
+/**
+ * Reads the vendor feed for an OK response. Fail closed: an unreadable or
+ * truncated register throws (the endpoint answers 500 and the sync keeps the
+ * previous deployment live) rather than publishing a short list that would
+ * understate who processes data.
+ */
+async function publishableSubprocessorFeed(): Promise<{
+  subprocessors: PublishableSubprocessor[];
+  subprocessorsLastUpdated?: string;
+} | null> {
+  const feed = vendorFeed();
+  if (!feed) return null;
+  const { items, truncated } = await feed.listVendors();
+  if (truncated) {
+    throw new Error('Vendor register is truncated; refusing a partial subprocessor list');
+  }
+  return publishableSubprocessors(items);
+}
+
 // One bounded read per metric over the same window the trends page shows,
 // through the same forecast (and its staleness honesty) the trends route
 // serves. Failure-tolerant: unreadable trends mean no projections, never a
@@ -261,13 +347,20 @@ export async function getPublishableRequirements(_req: Request, res: Response): 
     if (response.status === 'OK') {
       const projections = await publishableProjections();
       if (projections) response.projections = projections;
+      const subprocessors = await publishableSubprocessorFeed();
+      if (subprocessors) {
+        response.subprocessors = subprocessors.subprocessors;
+        if (subprocessors.subprocessorsLastUpdated) {
+          response.subprocessorsLastUpdated = subprocessors.subprocessorsLastUpdated;
+        }
+      }
     }
     res.json(response);
   } catch (error) {
-    console.error('Error reading the CIS reconciliation record:', error);
+    console.error('Error reading the publishable posture sources:', error);
     res.status(500).json({
       code: 'INTERNAL_ERROR',
-      message: 'Failed to read the reconciliation record',
+      message: 'Failed to read the publishable posture sources',
     });
   }
 }

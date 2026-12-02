@@ -237,4 +237,28 @@ describe('buildSite', () => {
     writeFileSync(join(generatedDir, 'trust.config.json'), JSON.stringify({ frameworks: 'nope' }));
     expect(() => loadGenerated(generatedDir)).toThrow('frameworks must be an array');
   });
+
+  it('rejects a malformed generated subprocessor feed', () => {
+    const generatedDir = join(workspace, 'generated');
+    mkdirSync(generatedDir, { recursive: true });
+    writeFileSync(
+      join(generatedDir, 'trust.config.json'),
+      JSON.stringify({ subprocessors: [{ name: 'A', purpose: 'P' }] })
+    );
+    expect(() => loadGenerated(generatedDir)).toThrow(
+      'subprocessors[0] must set name, purpose, and location'
+    );
+  });
+
+  it('rejects a generated DPA link that is not http(s)', () => {
+    const generatedDir = join(workspace, 'generated');
+    mkdirSync(generatedDir, { recursive: true });
+    writeFileSync(
+      join(generatedDir, 'trust.config.json'),
+      JSON.stringify({
+        subprocessors: [{ name: 'A', purpose: 'P', location: 'US', dpaUrl: 'javascript:alert(1)' }],
+      })
+    );
+    expect(() => loadGenerated(generatedDir)).toThrow('must use https, http, or mailto');
+  });
 });

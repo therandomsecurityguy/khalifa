@@ -91,6 +91,24 @@ export function loadGenerated(dir: string): {
   if (generated.controls !== undefined && !Array.isArray(generated.controls)) {
     throw new Error(`${configPath} controls must be an array`);
   }
+  if (generated.subprocessors !== undefined) {
+    if (!Array.isArray(generated.subprocessors)) {
+      throw new Error(`${configPath} subprocessors must be an array`);
+    }
+    generated.subprocessors.forEach((entry, index) => {
+      if (
+        !entry ||
+        typeof entry.name !== 'string' ||
+        typeof entry.purpose !== 'string' ||
+        typeof entry.location !== 'string'
+      ) {
+        throw new Error(
+          `${configPath} subprocessors[${index}] must set name, purpose, and location`
+        );
+      }
+      assertUrlScheme(`${configPath} subprocessors[${index}].dpaUrl`, entry.dpaUrl);
+    });
+  }
 
   const metaPath = join(dir, 'build-meta.json');
   let meta: BuildMeta | null = null;

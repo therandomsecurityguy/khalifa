@@ -231,3 +231,53 @@ describe('parsePublishableResponse', () => {
     ).toThrow('malformed mappedFrameworks');
   });
 });
+
+describe('parsePublishableResponse: subprocessor feed', () => {
+  const base = { status: 'OK', generatedAt: '2026-10-16T00:00:00.000Z', requirements: [] };
+
+  it('re-projects exactly the four disclosure fields and the update time', () => {
+    const parsed = parsePublishableResponse({
+      ...base,
+      subprocessors: [
+        {
+          name: 'Acme Cloud',
+          purpose: 'Hosting',
+          location: 'US',
+          dpaUrl: 'https://example.com/dpa',
+          owner: 'must not survive the projection',
+        },
+        { name: 'Other', purpose: 'CRM', location: 'EU' },
+      ],
+      subprocessorsLastUpdated: '2026-06-01T00:00:00.000Z',
+    });
+    expect(parsed.subprocessors).toEqual([
+      {
+        name: 'Acme Cloud',
+        purpose: 'Hosting',
+        location: 'US',
+        dpaUrl: 'https://example.com/dpa',
+      },
+      { name: 'Other', purpose: 'CRM', location: 'EU' },
+    ]);
+    expect(JSON.stringify(parsed.subprocessors)).not.toContain('must not survive');
+    expect(parsed.subprocessorsLastUpdated).toBe('2026-06-01T00:00:00.000Z');
+  });
+
+  it('keeps the feed absent when the API omits it', () => {
+    const parsed = parsePublishableResponse({ ...base });
+    expect(parsed.subprocessors).toBeUndefined();
+    expect(parsed.subprocessorsLastUpdated).toBeUndefined();
+  });
+
+  it.each([
+    ['a non-array feed', { subprocessors: {} }],
+    ['an entry without a purpose', { subprocessors: [{ name: 'A', location: 'US' }] }],
+    [
+      'an http DPA link',
+      { subprocessors: [{ name: 'A', purpose: 'P', location: 'US', dpaUrl: 'http://x.example' }] },
+    ],
+    ['an invalid update time', { subprocessors: [], subprocessorsLastUpdated: 'yesterday' }],
+  ])('rejects %s', (_name, extra) => {
+    expect(() => parsePublishableResponse({ ...base, ...extra })).toThrow();
+  });
+});

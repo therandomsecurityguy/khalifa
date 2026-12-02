@@ -255,3 +255,44 @@ describe('assertSanitizedValue', () => {
     expect(() => assertSanitizedValue({ note: 'fine' })).not.toThrow();
   });
 });
+
+describe('buildTrustFragment: subprocessor feed', () => {
+  it('carries the feed through untouched', () => {
+    const fragment = buildTrustFragment({
+      ...response,
+      subprocessors: [
+        {
+          name: 'Acme Cloud',
+          purpose: 'Hosting',
+          location: 'US',
+          dpaUrl: 'https://example.com/dpa',
+        },
+      ],
+      subprocessorsLastUpdated: '2026-06-01T00:00:00.000Z',
+    });
+    expect(fragment.subprocessors).toEqual([
+      {
+        name: 'Acme Cloud',
+        purpose: 'Hosting',
+        location: 'US',
+        dpaUrl: 'https://example.com/dpa',
+      },
+    ]);
+    expect(fragment.subprocessorsLastUpdated).toBe('2026-06-01T00:00:00.000Z');
+  });
+
+  it('omits the feed when the API sends none', () => {
+    const fragment = buildTrustFragment(response);
+    expect(fragment.subprocessors).toBeUndefined();
+    expect(fragment.subprocessorsLastUpdated).toBeUndefined();
+  });
+
+  it('trips on an identifier typed into a disclosure field', () => {
+    expect(() =>
+      buildTrustFragment({
+        ...response,
+        subprocessors: [{ name: 'Acme', purpose: 'account 123456789012', location: 'US' }],
+      })
+    ).toThrow('forbidden value');
+  });
+});

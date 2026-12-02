@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Vendor register to trust-center subprocessors feed
+
+### Added
+
+- **The trust-center subprocessors feed** (roadmap §5.2, the auth-reviewed follow-up the register shipped with): the publishable endpoint now carries a `subprocessors` list built from the vendor register — flagged, non-terminated vendors only, projected onto four disclosure fields (`name`, `purpose`, `location`, `dpaUrl`), with owner, data classes, renewal dates, statuses, and ids never leaving the API — plus a `subprocessorsLastUpdated` that is the newest register edit among the published rows. The feed rides the same service-token gate as the rest of the publishable payload (`requireTrustCenterSync`) and fails closed: an unreadable or truncated register answers 500 (the sync keeps the previous deployment live) rather than publishing a short list, and an empty array strictly means "register readable and nothing flagged". The sync strictly re-projects the payload, and a present (even empty) feed in `trust.config.json` replaces the hand-maintained `site.config.json` list downstream, so the page can only ever say "None" when the register itself is readable and empty; the existing sanitization tripwires run over the feed before the build, and the build rejects malformed entries or non-http(s) DPA links. Installs that do not wire `VENDOR_REGISTER_TABLE` keep their site-config list unchanged. **Operator step**: if `site.config.json` lists subprocessors manually, flag those vendors in `/vendors` before the first sync after upgrading — an empty feed renders an explicit "None".
+
 ## [Unreleased] - ISO 27017/27018 mapped frameworks
 
 ### Added

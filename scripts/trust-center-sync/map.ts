@@ -156,6 +156,12 @@ export function buildTrustFragment(response: PublishableResponse): TrustConfigFr
   const fragment: TrustConfigFragment = { frameworks, controls };
   const projections = sanitizeProjections(response.projections);
   if (projections.length > 0) fragment.projections = projections;
+  if (response.subprocessors !== undefined) {
+    fragment.subprocessors = response.subprocessors.map((entry) => ({ ...entry }));
+  }
+  if (response.subprocessorsLastUpdated !== undefined) {
+    fragment.subprocessorsLastUpdated = response.subprocessorsLastUpdated;
+  }
 
   assertSanitized(fragment);
   return fragment;

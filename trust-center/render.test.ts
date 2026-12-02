@@ -200,6 +200,31 @@ describe('renderSite', () => {
     expect(html).not.toContain('Recent posture changes');
   });
 
+  it('prefers the vendor-register feed over the site-config list when present', () => {
+    const html = renderSite(
+      { ...config, subprocessors: [{ name: 'Manual Vendor', purpose: 'M', location: 'X' }] },
+      {
+        ...generated,
+        subprocessors: [{ name: 'Feed Vendor', purpose: 'Hosting', location: 'US' }],
+        subprocessorsLastUpdated: '2026-06-01',
+      },
+      null
+    )['index.html'];
+    expect(html).toContain('Feed Vendor');
+    expect(html).not.toContain('Manual Vendor');
+    expect(html).toContain('Last updated 2026-06-01');
+  });
+
+  it('renders an explicit none from an empty feed even when site config lists vendors', () => {
+    const html = renderSite(
+      { ...config, subprocessors: [{ name: 'Manual Vendor', purpose: 'M', location: 'X' }] },
+      { ...generated, subprocessors: [] },
+      null
+    )['index.html'];
+    expect(html).toContain('None. This deployment processes data inside its own AWS account.');
+    expect(html).not.toContain('Manual Vendor');
+  });
+
   it('points at the emitted security.txt when no disclosure policy URL is set', () => {
     const html = renderSite(config, generated, null)['index.html'];
     expect(html).toContain('./.well-known/security.txt');

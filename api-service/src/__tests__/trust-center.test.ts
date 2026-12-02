@@ -4,8 +4,10 @@ import {
   MAX_RECORD_AGE_MS,
   getPublishableRequirements,
   publishableFrom,
+  publishableSubprocessors,
   setReconciliationStoreForTests,
   setTrendStoreForTests,
+  setVendorStoreForTests,
 } from '../routes/trust-center';
 import { requireTrustCenterSync } from '../middleware/rbac';
 
@@ -360,5 +362,174 @@ describe('publishableFrom: monitoring window', () => {
     expect(publishableFrom(record(), NOW).maxAgeHours).toBe(24);
     expect(publishableFrom(null, NOW).maxAgeHours).toBe(24);
     expect(publishableFrom(record({ status: 'STALE' }), NOW).maxAgeHours).toBe(24);
+  });
+});
+
+describe('publishableSubprocessors', () => {
+  const vendor = (overrides: Record<string, unknown> = {}): never =>
+    ({
+      id: 'acme',
+      name: 'Acme Cloud',
+      category: 'cloud',
+      purpose: 'Hosting',
+      location: 'United States',
+      dpaUrl: 'https://example.com/dpa',
+      dataClasses: ['PII'],
+      owner: 'owner@example.com',
+      status: 'active',
+      subprocessor: true,
+      renewalAt: null,
+      reviewCadenceDays: 365,
+      lastReviewedAt: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      createdBy: 'admin@example.com',
+      updatedAt: '2026-06-01T00:00:00.000Z',
+      updatedBy: 'admin@example.com',
+      nextReviewAt: null,
+      ...overrides,
+    }) as never;
+
+  it('publishes only flagged, non-terminated vendors with the four disclosure fields', () => {
+    const result = publishableSubprocessors([
+      vendor(),
+      vendor({
+        id: 'other',
+        name: 'Other SaaS',
+        category: 'saas',
+        purpose: 'CRM',
+        location: 'EU',
+        dpaUrl: null,
+      }),
+      vendor({ id: 'plain', name: 'Plain Vendor', subprocessor: false }),
+      vendor({ id: 'gone', name: 'Gone Vendor', status: 'terminated' }),
+    ]);
+    expect(result.subprocessors).toEqual([
+      {
+        name: 'Acme Cloud',
+        purpose: 'Hosting',
+        location: 'United States',
+        dpaUrl: 'https://example.com/dpa',
+      },
+      { name: 'Other SaaS', purpose: 'CRM', location: 'EU' },
+    ]);
+    expect(result.subprocessorsLastUpdated).toBe('2026-06-01T00:00:00.000Z');
+  });
+
+  it('never carries owner, data classes, ids, renewal, or status', () => {
+    const serialized = JSON.stringify(publishableSubprocessors([vendor()]));
+    expect(serialized).not.toContain('owner@example.com');
+    expect(serialized).not.toContain('PII');
+    expect(serialized).not.toContain('"id"');
+    expect(serialized).not.toContain('renewal');
+    expect(serialized).not.toContain('active');
+  });
+
+  it('is a readable empty list when nothing is flagged', () => {
+    expect(publishableSubprocessors([vendor({ subprocessor: false })])).toEqual({
+      subprocessors: [],
+    });
+  });
+
+  it('takes the newest register edit as the update time', () => {
+    const result = publishableSubprocessors([
+      vendor({ updatedAt: '2026-06-01T00:00:00.000Z' }),
+      vendor({ id: 'b', name: 'B', updatedAt: '2026-07-02T00:00:00.000Z' }),
+    ]);
+    expect(result.subprocessorsLastUpdated).toBe('2026-07-02T00:00:00.000Z');
+  });
+});
+
+describe('GET /compliance/reconciliation/publishable: vendor register feed', () => {
+  afterEach(() => {
+    setReconciliationStoreForTests(null);
+    setTrendStoreForTests(null);
+    setVendorStoreForTests(null);
+  });
+
+  const vendorEntry = (overrides: Record<string, unknown> = {}): never =>
+    ({
+      id: 'acme',
+      name: 'Acme Cloud',
+      category: 'cloud',
+      purpose: 'Hosting',
+      location: 'United States',
+      dpaUrl: 'https://example.com/dpa',
+      dataClasses: [],
+      owner: 'owner@example.com',
+      status: 'active',
+      subprocessor: true,
+      renewalAt: null,
+      reviewCadenceDays: 365,
+      lastReviewedAt: null,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      createdBy: 'admin@example.com',
+      updatedAt: '2026-06-01T00:00:00.000Z',
+      updatedBy: 'admin@example.com',
+      nextReviewAt: null,
+      ...overrides,
+    }) as never;
+
+  function okStores(): void {
+    const generatedAt = new Date(Date.now() - 60_000).toISOString();
+    setReconciliationStoreForTests({
+      getLatest: jest.fn().mockResolvedValue(record({ generatedAt })),
+      save: jest.fn(),
+    });
+    setTrendStoreForTests({ getSeries: jest.fn().mockResolvedValue([]) } as never);
+  }
+
+  it('attaches the register feed to an OK response', async () => {
+    okStores();
+    const listVendors = jest.fn().mockResolvedValue({ items: [vendorEntry()], truncated: false });
+    setVendorStoreForTests({ listVendors } as never);
+
+    const res = makeRes();
+    await getPublishableRequirements({} as Request, res);
+
+    expect(listVendors).toHaveBeenCalled();
+    expect(res.body.subprocessors).toEqual([
+      {
+        name: 'Acme Cloud',
+        purpose: 'Hosting',
+        location: 'United States',
+        dpaUrl: 'https://example.com/dpa',
+      },
+    ]);
+    expect(res.body.subprocessorsLastUpdated).toBe('2026-06-01T00:00:00.000Z');
+  });
+
+  it('answers 500 rather than a partial list when the register is truncated', async () => {
+    okStores();
+    setVendorStoreForTests({
+      listVendors: jest.fn().mockResolvedValue({ items: [vendorEntry()], truncated: true }),
+    } as never);
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    const res = makeRes();
+    await getPublishableRequirements({} as Request, res);
+    expect(res.statusCode).toBe(500);
+  });
+
+  it('answers 500 when the register cannot be read', async () => {
+    okStores();
+    setVendorStoreForTests({
+      listVendors: jest.fn().mockRejectedValue(new Error('AccessDenied')),
+    } as never);
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    const res = makeRes();
+    await getPublishableRequirements({} as Request, res);
+    expect(res.statusCode).toBe(500);
+  });
+
+  it('omits the feed fields on installs without a register', async () => {
+    okStores();
+    setVendorStoreForTests(null);
+
+    const res = makeRes();
+    await getPublishableRequirements({} as Request, res);
+    expect(res.body.status).toBe('OK');
+    expect(res.body.subprocessors).toBeUndefined();
+    expect(res.body.subprocessorsLastUpdated).toBeUndefined();
   });
 });
