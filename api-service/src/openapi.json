@@ -574,6 +574,7 @@
         "tags": ["Issues"],
         "operationId": "getIssue",
         "summary": "One issue with its attack path",
+        "description": "One issue with its attack path, plus curated advisory remediation snippets (AWS CLI / Terraform) filled from the issue's resources when the rule has a deterministic fix.",
         "parameters": [
           {
             "name": "id",

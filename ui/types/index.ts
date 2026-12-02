@@ -106,6 +106,20 @@ export interface IssueDetail extends Issue {
   };
   // Involved resources off the drawn path, as currently in the graph.
   involvedResources?: GraphVertex[];
+  // Curated per-rule snippets rendered from this issue's resources; advisory.
+  remediation?: IssueRemediation;
+}
+
+export interface IssueRemediationSnippet {
+  id: string;
+  label: string;
+  language: 'bash' | 'hcl';
+  body: string;
+}
+
+export interface IssueRemediation {
+  note: string;
+  snippets: IssueRemediationSnippet[];
 }
 
 export interface IssueFilters {

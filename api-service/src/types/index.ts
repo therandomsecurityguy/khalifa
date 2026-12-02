@@ -87,6 +87,8 @@ export interface IssueDetailResponse extends Issue {
   attackPath: AttackPathDetail;
   // Involved resources off the drawn path, as currently in the graph.
   involvedResources: GraphVertex[];
+  // Curated per-rule snippets rendered from this issue's resources; advisory.
+  remediation: IssueRemediation;
 }
 
 // Where an attacker gets onto the path, when the path itself does not start there.
@@ -252,7 +254,7 @@ export interface AttackScenarioRunResponse {
 }
 
 // Single source of truth lives with the likelihood it tempers.
-import type { CoverageLevel, IssueSlo } from '@khalifa/risk-engine';
+import type { CoverageLevel, IssueRemediation, IssueSlo } from '@khalifa/risk-engine';
 export type { CoverageLevel };
 
 export interface CoverageStatement {

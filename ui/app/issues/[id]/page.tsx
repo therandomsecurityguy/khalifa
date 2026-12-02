@@ -33,7 +33,12 @@ import {
   StatusMessage,
 } from '@/components/ui';
 import { AttackGraph } from '@/components/attack-graph';
-import type { AttackPathSimulationResponse, IssueDetail, IssueStatus } from '@/types';
+import type {
+  AttackPathSimulationResponse,
+  IssueDetail,
+  IssueRemediation,
+  IssueStatus,
+} from '@/types';
 
 const SUPPRESSION_DAYS = [7, 30, 90];
 const MAX_REASON_LENGTH = 500;
@@ -145,6 +150,42 @@ function shortArn(id: string): string {
 // What a fix would remove: the API re-runs the issue's rule and counts, per
 // edge, how many matched paths it clears. The top row is the cheapest fix for
 // the most paths; nothing here mutates the graph.
+function RemediationSnippets({ remediation }: { remediation?: IssueRemediation }) {
+  const [copied, setCopied] = useState<string | null>(null);
+  if (!remediation || remediation.snippets.length === 0) return null;
+  return (
+    <Card
+      title="Remediation snippets"
+      description="Deterministic commands for this rule, filled from the issue's resources."
+    >
+      <div className="space-y-4">
+        {remediation.snippets.map((snippet) => (
+          <div key={snippet.id}>
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs font-medium text-gray-700">{snippet.label}</span>
+              <button
+                type="button"
+                className={LINK}
+                onClick={() => {
+                  const clipboard = navigator.clipboard;
+                  if (!clipboard) return;
+                  void clipboard.writeText(snippet.body).then(() => setCopied(snippet.id));
+                }}
+              >
+                {copied === snippet.id ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+            <pre className="mt-1 overflow-x-auto rounded-md bg-gray-900 p-3 text-xs leading-relaxed text-gray-100">
+              <code>{snippet.body}</code>
+            </pre>
+          </div>
+        ))}
+      </div>
+      <p className="mt-3 text-xs text-gray-500">{remediation.note}</p>
+    </Card>
+  );
+}
+
 function FixSimulation({ ruleId }: { ruleId: string }) {
   const [result, setResult] = useState<AttackPathSimulationResponse | null>(null);
   const simulation = useAsyncAction(async () => {
@@ -850,6 +891,8 @@ export default function IssueDetailPage() {
                   : ''}
               </p>
             )}
+
+            <RemediationSnippets remediation={detail.remediation} />
 
             <FixSimulation ruleId={detail.ruleId} />
           </div>

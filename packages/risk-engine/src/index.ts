@@ -24,6 +24,13 @@ export {
   type MappedFramework,
 } from './framework-citations';
 export { computeRiskScore, riskInputFromPath } from './scoring';
+export {
+  buildIssueRemediation,
+  REMEDIATION_NOTE,
+  REMEDIATION_RULES,
+  type IssueRemediation,
+  type RemediationSnippet,
+} from './remediation';
 export { PostureTrendStore, type TrendMetric, type PostureTrendPoint } from './posture-trend-store';
 export {
   DynamoDBIssueRepository,

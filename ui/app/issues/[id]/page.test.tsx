@@ -492,3 +492,74 @@ describe('IssuePage case management', () => {
     expect(within(card).queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
   });
 });
+
+describe('IssuePage remediation snippets', () => {
+  beforeEach(() => {
+    (getAccounts as jest.Mock).mockResolvedValue({ accounts: [] });
+    (getRule as jest.Mock).mockResolvedValue({
+      id: 'RULE-013',
+      name: 'IAM User with Active Access Key Older Than 30 Days',
+      description: 'Old keys.',
+      severityHint: 'high',
+      ownerTeam: 'iam-security',
+      enabled: true,
+    });
+    (getPathSimulation as jest.Mock).mockReset();
+    (getSession as jest.Mock).mockReset().mockResolvedValue({
+      email: 'viewer@example.com',
+      role: 'Viewer',
+      canManageIssues: false,
+    });
+    mockedIssue.mockReset().mockResolvedValue(detail());
+  });
+
+  it('renders curated snippets and copies one', async () => {
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    mockedIssue.mockResolvedValue(
+      detail({
+        remediation: {
+          note: 'Advisory only. Review and adapt before running.',
+          snippets: [
+            {
+              id: 'deactivate-stale-key',
+              label: 'AWS CLI — deactivate the stale key',
+              language: 'bash',
+              body: 'aws iam update-access-key --user-name ci-deployer --status Inactive',
+            },
+            {
+              id: 'private-endpoint-terraform',
+              label: 'Terraform — cluster VPC config',
+              language: 'hcl',
+              body: 'resource "aws_eks_cluster" "this" {}',
+            },
+          ],
+        },
+      })
+    );
+
+    render(<IssuePage />);
+
+    const card = (await screen.findByText('Remediation snippets')).closest('section')!;
+    expect(within(card).getByText('AWS CLI — deactivate the stale key')).toBeInTheDocument();
+    expect(within(card).getByText(/update-access-key/)).toBeInTheDocument();
+    expect(within(card).getByText(/Advisory only/)).toBeInTheDocument();
+
+    await userEvent.click(within(card).getAllByRole('button', { name: 'Copy' })[0]);
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        'aws iam update-access-key --user-name ci-deployer --status Inactive'
+      )
+    );
+    expect(within(card).getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+  });
+
+  it('renders nothing when the rule has no snippets', async () => {
+    render(<IssuePage />);
+    await screen.findByText('Involved resources');
+    expect(screen.queryByText('Remediation snippets')).not.toBeInTheDocument();
+  });
+});
