@@ -37,6 +37,8 @@ import type {
   ShadowAiResponse,
   InvocationAnomaliesResponse,
   TrustCenterStatus,
+  DataSecurity,
+  DataAssetDetail,
   AiUseCase,
   AiUseCaseCoverage,
   RiskRegisterEntry,
@@ -352,6 +354,14 @@ export function searchAttackPaths(
   options: RequestOptions = {}
 ): Promise<AttackPathSearchResponse> {
   return request(`/attack-paths/search${queryString({ ...params })}`, options);
+}
+
+export function getDataSecurity(options: RequestOptions = {}): Promise<DataSecurity> {
+  return request('/data-security', options);
+}
+
+export function getDataAsset(arn: string, options: RequestOptions = {}): Promise<DataAssetDetail> {
+  return request(`/data-security/${encodeURIComponent(arn)}`, options);
 }
 
 export function getDataSources(

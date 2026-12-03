@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Data-security UI
+
+### Added
+
+- **Data-security pages** (gap-plan slice 3c): `/data` is a catalogued overview — search, category and severity filters, per-type summaries with category/sensitivity/frameworks, tag-gap and staleness signals, open data issues by severity, and scan-coverage groups (Macie/regex/none/failed, with failure reasons and drill-down dialogs; truncated groups say so). `/data/detail?arn=` shows one bucket or function: the finding with its data types and counts, confidence and sample size, the tag gap and freshness, the issues that name it, the match locations with validated console links (object keys or variable names, never values), and the ranked **where to look** hints. Reader counts reuse the shared readers card. A **Data security** entry appears in the Inventory nav. Hygiene: the fork-specific `together_api_key` label and an internal fixture bucket name were dropped on the way in. Deferred: the `/identity/readable-secrets` card (a separate secrets-UI feature).
+
 ## [Unreleased] - Data-security API
 
 ### Added

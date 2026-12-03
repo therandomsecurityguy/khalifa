@@ -260,13 +260,16 @@ export function Table({
   children,
   caption,
   className = '',
+  scrollClassName = '',
 }: {
   children: ReactNode;
   caption?: string;
   className?: string;
+  // A height cap here scrolls the rows under a sticky header (Th sticky).
+  scrollClassName?: string;
 }) {
   return (
-    <div className="overflow-x-auto">
+    <div className={`overflow-x-auto ${scrollClassName}`}>
       <table className={`min-w-full divide-y divide-gray-200 ${className}`}>
         {caption && <caption className="sr-only">{caption}</caption>}
         {children}

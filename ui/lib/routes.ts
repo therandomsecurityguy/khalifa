@@ -28,6 +28,7 @@ export const APP_SECTIONS: ReadonlyArray<{ label: string; routes: readonly AppRo
       { href: '/attack-scenarios', label: 'Scenarios' },
       { href: '/identity', label: 'Identity', includes: ['/least-privilege'] },
       { href: '/secrets', label: 'Secrets' },
+      { href: '/data', label: 'Data security' },
     ],
   },
   {
@@ -94,6 +95,10 @@ export const IDENTITY_ROUTES = [
     description: 'Sweep findings across accounts.',
   },
 ] as const;
+
+export function dataAssetHref(arn: string): string {
+  return `/data/detail?arn=${encodeURIComponent(arn)}`;
+}
 
 export function secretHref(arn: string): string {
   return `/secrets/detail?arn=${encodeURIComponent(arn)}`;
