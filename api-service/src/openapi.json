@@ -1099,6 +1099,75 @@
         }
       }
     },
+    "/data-security": {
+      "get": {
+        "tags": ["Data security"],
+        "operationId": "getDataSecurity",
+        "summary": "Data security overview: assets, data types, alerts, and scan coverage",
+        "description": "Requires **Viewer**. Assets with DSPM findings plus assets tagged restricted or secret: data types and counts only — matched values, samples, and object keys are never stored or returned. Includes per-type summaries (category, sensitivity, frameworks), open-issue counts by severity for the data rules, and the latest scan coverage by engine (macie/regex/none/failed, with a fixed error-type set). Truncation and unreadable issue lookups are flagged rather than implied.",
+        "responses": {
+          "200": {
+            "description": "`assets`, `dataTypes`, `alerts.bySeverity`, `coverage`, `truncated`, `issuesUnavailable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/data-security/{arn}": {
+      "get": {
+        "tags": ["Data security"],
+        "operationId": "getDataAsset",
+        "summary": "One data asset: finding, types, tag gap, issues, readers, and locations",
+        "description": "Requires **Viewer**. Only an S3 bucket or Lambda function ARN is accepted (400 otherwise; 404 when the asset is neither collected nor tagged). Returns the scanner finding (types/counts only), whether it is stale (not refreshed by a recent scan), the tag gap (`untagged` or `under-classified` when the tag is lower than what the scanner found), the open data issues that name the asset, identity-policy reader counts (bucket object reads or function configuration reads in the asset's own account; bucket policies are not evaluated), and the stored match `locations` JSON when small enough for the UI to validate.",
+        "parameters": [
+          {
+            "name": "arn",
+            "in": "path",
+            "required": true,
+            "description": "S3 bucket or Lambda function ARN.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`asset`, `dataTypes`, `stale`, `tagGap`, `issues`, `issuesUnavailable`, `readers`, `locations`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/secrets": {
       "get": {
         "tags": ["Secrets"],

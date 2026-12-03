@@ -1,6 +1,16 @@
 import { globMatch } from '@khalifa/risk-engine';
 
-const READ_ACTION = 'secretsmanager:GetSecretValue';
+// What counts as reading the resource: any of these actions, on a resource
+// pattern that could name this service.
+export interface ReadAccess {
+  actions: readonly string[];
+  service: string;
+}
+
+const SECRET_READ: ReadAccess = {
+  actions: ['secretsmanager:GetSecretValue'],
+  service: 'secretsmanager',
+};
 
 export interface ReaderRow {
   principal: { id: string; label: string; name: string; admin: boolean };
@@ -88,16 +98,25 @@ function list(json: string | null): string[] | null {
   }
 }
 
-function coversRead(actions: string[] | null, notActions: string[] | null): boolean {
-  if (actions) return actions.some((action) => globMatch(action, READ_ACTION));
-  return notActions !== null && !notActions.some((action) => globMatch(action, READ_ACTION));
+function coversRead(
+  actions: string[] | null,
+  notActions: string[] | null,
+  access: ReadAccess
+): boolean {
+  if (actions) {
+    return actions.some((action) => access.actions.some((read) => globMatch(action, read)));
+  }
+  return (
+    notActions !== null &&
+    access.actions.some((read) => !notActions.some((action) => globMatch(action, read)))
+  );
 }
 
-// A resource whose service field cannot be Secrets Manager matches no secret.
-function couldNameSecret(resource: string): boolean {
+// A resource whose service field cannot be the access's service matches nothing.
+function couldName(resource: string, service: string): boolean {
   if (resource === '*') return true;
-  const service = resource.split(':')[2];
-  return service === undefined || globMatch(service, 'secretsmanager');
+  const field = resource.split(':')[2];
+  return field === undefined || globMatch(field, service);
 }
 
 function scopeFor(statement: PreparedStatement, arn: string): ReaderScope | null {
@@ -125,7 +144,10 @@ function policyName(policy: ReaderRow['policy']): string {
   return tail || policy.name;
 }
 
-export function prepareStatements(rows: ReaderRow[]): PreparedStatements {
+export function prepareStatements(
+  rows: ReaderRow[],
+  access: ReadAccess = SECRET_READ
+): PreparedStatements {
   // A statement that cannot grant or deny a secret read is remembered as null.
   const byId = new Map<string, PreparedStatement | null>();
   for (const { principal, policy, statement } of rows) {
@@ -151,10 +173,12 @@ export function prepareStatements(rows: ReaderRow[]): PreparedStatements {
     if (prepared === undefined) {
       const actions = list(statement.actions);
       const notActions = list(statement.notActions);
-      const resources = list(statement.resources)?.filter(couldNameSecret) ?? null;
+      const resources =
+        list(statement.resources)?.filter((resource) => couldName(resource, access.service)) ??
+        null;
       const notResources = resources === null ? list(statement.notResources) : null;
       if (
-        !coversRead(actions, notActions) ||
+        !coversRead(actions, notActions, access) ||
         (resources !== null && resources.length === 0) ||
         (resources === null && notResources === null)
       ) {
@@ -274,8 +298,9 @@ export function countReaders(
 export function secretReaders(
   rows: ReaderRow[],
   arn: string,
-  cap: number
+  cap: number,
+  access: ReadAccess = SECRET_READ
 ): { readers: SecretReader[]; truncated: boolean } {
-  const readers = readersFor(prepareStatements(rows), arn);
+  const readers = readersFor(prepareStatements(rows, access), arn);
   return { readers: readers.slice(0, cap), truncated: readers.length > cap };
 }

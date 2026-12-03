@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Data-security API
+
+### Added
+
+- **Data-security endpoints** (gap-plan slice 3b): `GET /data-security` lists assets with DSPM findings or a sensitive tag — data types and counts only, never values — with per-type summaries (category, sensitivity, frameworks), open-issue counts by severity for the data rules, and scan coverage by engine (`macie`/`regex`/`none`/`failed` with a fixed error-type set; Lambda functions tracked separately). `GET /data-security/{arn}` (S3 bucket or Lambda function only; 400 otherwise, 404 when neither collected nor tagged) adds the asset's finding, staleness (not refreshed by a recent scan), the tag gap (`untagged` or `under-classified`), the open data issues that name it, identity-policy reader counts (object reads vs function-configuration reads, judged in the asset's own account — bucket policies are deliberately not evaluated), and the stored match-locations JSON for the UI to validate. Both are Viewer+ and documented in OpenAPI. Supporting changes: the collector stamps `grants_data_read` on policy statements (`s3:GetObject`/`GetObjectVersion`, `lambda:GetFunction`/`GetFunctionConfiguration`, wildcard-aware), and the secret-readers service generalizes to `ReadAccess` so one matcher serves secrets and data readers (defaults unchanged). The data-security UI is the next slice.
+
 ## [Unreleased] - DSPM scan model: locations, coverage, and reconcile
 
 ### Added

@@ -7,6 +7,7 @@ import {
   hasCrossAccountPrincipal,
   isOrgRestricted,
   isWildcardSecretResource,
+  statementGrantsDataRead,
   statementGrantsSecretRead,
 } from './policy-statements';
 import { addStatementNodeAndEdges } from '../index';
@@ -31,6 +32,22 @@ describe('actionGrantsSecretRead', () => {
     ['GetSecretValue', false],
   ])('%s -> %s', (action, expected) => {
     expect(actionGrantsSecretRead(action as string)).toBe(expected);
+  });
+});
+
+describe('statementGrantsDataRead', () => {
+  it('flags object and function-environment reads, including wildcards', () => {
+    expect(statementGrantsDataRead('s3:GetObject')).toBe(true);
+    expect(statementGrantsDataRead(['s3:Get*'])).toBe(true);
+    expect(statementGrantsDataRead('lambda:GetFunctionConfiguration')).toBe(true);
+    expect(statementGrantsDataRead('*')).toBe(true);
+    expect(statementGrantsDataRead('s3:*')).toBe(true);
+  });
+
+  it('ignores listing and unrelated actions', () => {
+    expect(statementGrantsDataRead(['s3:ListBucket', 's3:PutObject'])).toBe(false);
+    expect(statementGrantsDataRead('lambda:InvokeFunction')).toBe(false);
+    expect(statementGrantsDataRead(undefined)).toBe(false);
   });
 });
 
@@ -130,6 +147,7 @@ describe('deriveStatementSecretProperties', () => {
     );
     expect(props).toEqual({
       grants_secret_read: true,
+      grants_data_read: false,
       secret_grant_scope: 'wildcard',
       has_cross_account_principal: false,
     });
@@ -147,6 +165,7 @@ describe('deriveStatementSecretProperties', () => {
     );
     expect(props).toEqual({
       grants_secret_read: true,
+      grants_data_read: false,
       secret_grant_scope: 'scoped',
       has_cross_account_principal: true,
     });
