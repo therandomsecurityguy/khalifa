@@ -61,6 +61,14 @@ export {
 export type { ExceptionState, ExceptionStatus } from './cis-exceptions';
 export type { Regression, RegressionReason } from './cis-regressions';
 export { globMatch } from './glob';
+export {
+  DATA_TYPES,
+  isDataType,
+  type DataCategory,
+  type DataFramework,
+  type DataType,
+  type DataTypeInfo,
+} from './data-types';
 export { extractRulePath, type RulePath } from './rule-path';
 export { pathLikelihood, type PathLikelihood, type PathLikelihoodFactors } from './likelihood';
 export {

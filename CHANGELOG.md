@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - DSPM scan model: locations, coverage, and reconcile
+
+### Added
+
+- **DSPM model parity for the data-security surface** (gap-plan slice 3a): findings now carry capped `locations` — bucket object keys or environment variable names, at most 10, with control/bidi-override characters and over-long refs dropped, and never the matched values — and every scanned bucket and function gets a `DataScanCoverage` vertex (a `COVERS` edge; engine, failed engine, and a fixed-set `error_type`, with the failure fields explicitly cleared by a later success). A complete scan run reconciles its `dspm-findings` scope and reports `staleFindingsRemoved`, so data deleted, a bucket untagged, or a function gone no longer lingers as a finding; a budget-truncated or lambda-persist-failed run keeps earlier findings. Event-driven S3 scans write under `dspm-event-findings` so they can never reconcile the scheduled run's results. Lambda environment variables are now classified per variable, so each match is attributed to its variable name. `packages/risk-engine/src/data-types.ts` adds the shared data-type catalogue (categories, sensitivity, frameworks) for exactly the types the scanner can emit — the fork's much larger detector catalogue, minus its deployment-specific entries, is a separate detector port, and the API/UI that consume this model follow in the next slices.
+
 ## [Unreleased] - Trust-center status in the compliance UI
 
 ### Added

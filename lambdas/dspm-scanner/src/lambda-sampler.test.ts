@@ -45,15 +45,19 @@ describe('scanLambdaFunctions', () => {
     const results = await scanLambdaFunctions(lambdaClient as LambdaClient, [classifier]);
 
     expect(results).toHaveLength(1);
-    expect(content).toHaveBeenCalledWith(
-      'AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\nREGION=us-west-2'
-    );
+    expect(content).toHaveBeenCalledWith('wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY');
+    expect(content).toHaveBeenCalledWith('us-west-2');
     expect(results[0].result).toMatchObject({
       piiTypes: ['aws_access_key'],
       secretCount: 0,
       sampleSize: 2,
       classifier: 'capture',
     });
+    // Each variable is its own location; the env values never appear in them.
+    expect(results[0].result?.locations).toEqual([
+      { ref: 'AWS_SECRET_ACCESS_KEY', piiTypes: ['aws_access_key'], count: 1 },
+      { ref: 'REGION', piiTypes: ['aws_access_key'], count: 1 },
+    ]);
   });
 
   it('skips functions without environment variables', async () => {
