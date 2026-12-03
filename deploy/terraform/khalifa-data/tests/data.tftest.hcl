@@ -217,6 +217,17 @@ run "data_plane" {
   }
 
   assert {
+    condition = one([
+      for statement in jsondecode(aws_iam_role_policy.cloudtrail_analyzer.policy).Statement :
+      statement if statement.Sid == "NeptuneRead"
+      ]).Action == [
+      "neptune-db:ReadDataViaQuery",
+      "neptune-db:GetEngineStatus",
+    ]
+    error_message = "CloudTrail analyzer blast-radius reads must stay read-only on Neptune."
+  }
+
+  assert {
     condition     = contains(keys(aws_iam_role.workloads), "cloudtrail-analyzer")
     error_message = "Data plane must create the cloudtrail-analyzer IRSA role."
   }

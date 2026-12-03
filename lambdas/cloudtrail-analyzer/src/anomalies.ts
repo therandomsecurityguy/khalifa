@@ -5,6 +5,7 @@ import {
   ACCESS_DENIED_EVAL_DAYS,
   ACCESS_DENIED_SPIKE_THRESHOLD,
 } from './baseline';
+import type { BlastRadius } from './blast-radius';
 
 // Re-exported from baseline.ts, where the detection threshold lives.
 export { ACCESS_DENIED_SPIKE_THRESHOLD };
@@ -34,6 +35,14 @@ export interface AnomalyRecord {
   basis?: 'baseline' | 'cold-start';
   /** How many baseline standard deviations above the mean the spike is. */
   deviation?: number;
+  /**
+   * Deviation-bearing records (ACCESS_DENIED_SPIKE, AI_INVOCATION_*): the
+   * principal's CIEM blast radius read from the graph. 'unknown' when the
+   * graph could not be read — a documented middle weight, never 'none'.
+   */
+  principalBlastRadius?: BlastRadius;
+  /** deviation × BLAST_RADIUS_WEIGHTS[principalBlastRadius]: the joint ranking factor. */
+  deviationFactor?: number;
   /**
    * The behaviour that made the record new, for the query types that carry it
    * (NEW_API_FOR_PRINCIPAL: the API calls absent from the baseline;
@@ -496,6 +505,12 @@ export function buildAnomalyNodes(
         ...(record.baselineDays !== undefined ? { baseline_days: record.baselineDays } : {}),
         ...(record.basis !== undefined ? { basis: record.basis } : {}),
         ...(record.deviation !== undefined ? { deviation: record.deviation } : {}),
+        ...(record.principalBlastRadius !== undefined
+          ? { principal_blast_radius: record.principalBlastRadius }
+          : {}),
+        ...(record.deviationFactor !== undefined
+          ? { deviation_factor: record.deviationFactor }
+          : {}),
         ...(record.detail !== undefined ? { detail: record.detail } : {}),
         collection_scope: 'cloudtrail-anomalies',
         collection_run_id: runId,

@@ -8,8 +8,10 @@ import {
 import { DynamoDBClient, BatchWriteItemCommand, type WriteRequest } from '@aws-sdk/client-dynamodb';
 import { marshall } from '@aws-sdk/util-dynamodb';
 import { randomUUID } from 'crypto';
+import { NeptuneRuntimeClient } from '@khalifa/risk-engine';
 import type { GraphNode, GraphReconcile } from '../shared/types';
 import { Logger } from '../shared/types';
+import type { GraphSubmitter } from '../shared/graph-scan';
 import {
   assertAthenaDatabase,
   buildAnomalyQueries,
@@ -23,6 +25,7 @@ import {
   type AnomalyRecord,
 } from './src/anomalies';
 import { detectDeniedSpikes, parseDeniedCountRow } from './src/baseline';
+import { BLAST_RADIUS_WEIGHTS, fetchBlastRadii, type BlastRadius } from './src/blast-radius';
 import {
   buildInvocationVolumeQuery,
   detectInvocationSpikes,
@@ -51,6 +54,7 @@ interface AnalyzerConfig {
   athenaWorkgroup: string;
   athenaResultsLocation: string;
   accessAnalyzerTable: string;
+  neptuneEndpoint: string;
   analysisDays: number;
   graphWriterFunctionName: string;
   graphWriterUrl: string;
@@ -75,6 +79,9 @@ interface AnalyzerDependencies {
   sleep: (milliseconds: number) => Promise<void>;
   now: () => Date;
   writeAnomalies: (batch: AnomalyBatch) => Promise<{ written: number }>;
+  // Injectable so tests never touch Neptune; the default reads the graph with
+  // SigV4 against NEPTUNE_ENDPOINT.
+  fetchBlastRadii?: (principalArns: string[]) => Promise<Map<string, BlastRadius>>;
   signal?: AbortSignal;
 }
 
@@ -121,34 +128,38 @@ export async function analyzeCloudTrail(
   const days = validateAnalysisDays(event.days ?? config.analysisDays, 'days');
   logger.info(`Starting CloudTrail analysis for last ${days} days`);
 
-  const queryExecutionId = await executeAthenaQuery(
-    buildUsageQuery(days, config.athenaDatabase),
-    config,
-    dependencies.athenaClient
-  );
-  logger.info(`Athena query started: ${queryExecutionId}`);
+  try {
+    const queryExecutionId = await executeAthenaQuery(
+      buildUsageQuery(days, config.athenaDatabase),
+      config,
+      dependencies.athenaClient
+    );
+    logger.info(`Athena query started: ${queryExecutionId}`);
 
-  await waitForQueryCompletion(
-    queryExecutionId,
-    dependencies.athenaClient,
-    dependencies.sleep,
-    dependencies.signal
-  );
+    await waitForQueryCompletion(
+      queryExecutionId,
+      dependencies.athenaClient,
+      dependencies.sleep,
+      dependencies.signal
+    );
 
-  const results = await fetchQueryResults(queryExecutionId, dependencies.athenaClient);
-  logger.info(`Query returned ${results.length} records`);
+    const results = await fetchQueryResults(queryExecutionId, dependencies.athenaClient);
+    logger.info(`Query returned ${results.length} records`);
 
-  const recordsProcessed = await writeResultsToDynamo(
-    results,
-    config.accessAnalyzerTable,
-    dependencies.dynamoClient,
-    dependencies.sleep,
-    dependencies.now
-  );
+    const recordsProcessed = await writeResultsToDynamo(
+      results,
+      config.accessAnalyzerTable,
+      dependencies.dynamoClient,
+      dependencies.sleep,
+      dependencies.now
+    );
 
-  const anomalies = await detectAnomalies(days, config, dependencies);
+    const anomalies = await detectAnomalies(days, config, dependencies);
 
-  return { recordsProcessed, queryExecutionId, anomalies };
+    return { recordsProcessed, queryExecutionId, anomalies };
+  } finally {
+    await closeAnalyzerGraphClient();
+  }
 }
 
 export const handler = async (
@@ -204,6 +215,7 @@ function loadConfig(environment: NodeJS.ProcessEnv): AnalyzerConfig {
     athenaWorkgroup: environment.ATHENA_WORKGROUP || 'khalifa-cloudtrail-analysis',
     athenaResultsLocation: normalizeAthenaResultsLocation(environment.ATHENA_RESULTS_S3_LOCATION),
     accessAnalyzerTable: environment.ACCESS_ANALYZER_TABLE || 'AccessAnalyzerCache',
+    neptuneEndpoint: environment.NEPTUNE_ENDPOINT || '',
     analysisDays: validateAnalysisDays(environment.ANALYSIS_DAYS || '90', 'ANALYSIS_DAYS'),
     graphWriterFunctionName: environment.GRAPH_WRITER_FUNCTION_NAME || '',
     graphWriterUrl: environment.GRAPH_WRITER_URL?.trim() || '',
@@ -330,6 +342,70 @@ async function fetchRawRows(executionId: string, athenaClient: AthenaClient): Pr
   return rows;
 }
 
+function round3(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+let neptuneClient: NeptuneRuntimeClient | null = null;
+
+function getNeptuneSubmitter(endpoint: string): GraphSubmitter {
+  neptuneClient ??= new NeptuneRuntimeClient({
+    endpoint,
+    region: process.env.AWS_REGION,
+  });
+  return neptuneClient;
+}
+
+/** Closes the SigV4 graph connection; the one-shot EKS runtime needs this or
+ *  the CronJob pod never exits. The Lambda path reconnects on its next run. */
+export async function closeAnalyzerGraphClient(): Promise<void> {
+  const open = neptuneClient;
+  neptuneClient = null;
+  if (open) await open.close();
+}
+
+// Joint scoring: a deviation is weighted by the principal's CIEM blast radius
+// so a deviating principal that is admin — or can escalate to one — ranks
+// above a deviating principal that is not. Fail-soft: an unreadable graph
+// leaves every radius 'unknown' (a documented middle weight), never a silent
+// 'none' that would flatten the ranking.
+async function applyBlastRadii(
+  records: AnomalyRecord[],
+  config: AnalyzerConfig,
+  dependencies: AnalyzerDependencies
+): Promise<AnomalyRecord[]> {
+  const principals = [
+    ...new Set(
+      records
+        .filter((record) => record.deviation !== undefined)
+        .map((record) => record.principalArn)
+    ),
+  ];
+  if (principals.length === 0) return records;
+
+  let radii = new Map<string, BlastRadius>();
+  try {
+    const reader =
+      dependencies.fetchBlastRadii ??
+      ((arns: string[]) => fetchBlastRadii(getNeptuneSubmitter(config.neptuneEndpoint), arns));
+    radii = await reader(principals);
+  } catch (error) {
+    logger.warn(
+      `Blast radius read failed; deviations rank as unknown: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+
+  return records.map((record) => {
+    if (record.deviation === undefined) return record;
+    const radius = radii.get(record.principalArn) ?? 'unknown';
+    return {
+      ...record,
+      principalBlastRadius: radius,
+      deviationFactor: round3(record.deviation * BLAST_RADIUS_WEIGHTS[radius]),
+    };
+  });
+}
+
 async function detectAnomalies(
   days: number,
   config: AnalyzerConfig,
@@ -383,6 +459,7 @@ async function detectAnomalies(
           ? detectShadowAiUsage(parsed, config.aiPrincipalAllowlist)
           : parsed;
     }
+    records = await applyBlastRadii(records, config, dependencies);
     logger.info(`Anomaly query ${anomalyQuery.type} returned ${records.length} records`);
     if (records.length === 0) continue;
 
@@ -436,10 +513,11 @@ async function detectInvocationAnomalies(
     dependencies.signal
   );
   const rows = await fetchRawRows(executionId, dependencies.athenaClient);
-  return detectInvocationSpikes(
+  const records = detectInvocationSpikes(
     rows.map((row, index) => parseInvocationCountRow(row.Data || [], index + 2)),
     new Date(observedAt)
   );
+  return applyBlastRadii(records, config, dependencies);
 }
 
 export function parseResultRow(row: Row, rowNumber: number): CloudTrailUsageRecord {

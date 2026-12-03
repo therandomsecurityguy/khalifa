@@ -540,6 +540,15 @@ resource "aws_iam_role_policy" "cloudtrail_analyzer" {
             "${aws_dynamodb_table.access_analyzer.arn}/index/*",
           ]
         },
+        {
+          Sid    = "NeptuneRead"
+          Effect = "Allow"
+          Action = [
+            "neptune-db:ReadDataViaQuery",
+            "neptune-db:GetEngineStatus",
+          ]
+          Resource = [local.neptune_resource_arn]
+        },
       ],
       local.cloudtrail_enabled ? [
         {
