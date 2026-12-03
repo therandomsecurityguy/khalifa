@@ -19,6 +19,7 @@ function item(overrides: Partial<SecretInventoryItem>): SecretInventoryItem {
     region: 'us-west-2',
     encryption: 'aws-managed',
     rotationEnabled: true,
+    rotationPending: false,
     lastRotated: new Date().toISOString(),
     createdAt: null,
     lastAccessed: null,
@@ -107,6 +108,14 @@ describe('SecretsPage', () => {
     expect(within(rows[0]).getByText('Off')).toBeInTheDocument();
     expect(within(rows[0]).queryByText('Never configured')).toBeNull();
     expect(within(table).queryByRole('columnheader', { name: /Encryption/ })).toBeNull();
+  });
+
+  it('flags a secret whose rotation is stuck pending', async () => {
+    load([item({ name: 'prod/stuck', rotationPending: true })]);
+    render(<SecretsPage />);
+
+    const table = await screen.findByRole('table', { name: 'Secrets' });
+    expect(within(table).getByText('Rotation pending')).toBeInTheDocument();
   });
 
   it('summarises by type and filters from a risk row, clearing on a second click', async () => {

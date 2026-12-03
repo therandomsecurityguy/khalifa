@@ -986,6 +986,8 @@ export interface SecretRecord {
   env: string | null;
   owner: string | null;
   rotationEnabled: boolean | null;
+  // A version stuck AWSPENDING without AWSCURRENT; later rotations keep failing.
+  rotationPending: boolean;
   lastRotated: string | null;
   createdAt: string | null;
   // AWS records last access to the day; null when never read.
@@ -1046,7 +1048,8 @@ function projectSecret(traversal: GraphTraversal): GraphTraversal {
       'shares',
       'sharedAccounts',
       'env',
-      'owner'
+      'owner',
+      'rotationPending'
     )
     .by(t.id)
     .by(textValue('name'))
@@ -1060,7 +1063,8 @@ function projectSecret(traversal: GraphTraversal): GraphTraversal {
     .by(secretShares())
     .by(sharedAccountCount())
     .by(textValue('env'))
-    .by(textValue('owner'));
+    .by(textValue('owner'))
+    .by(textValue('rotation_pending'));
 }
 
 function projectParameter(traversal: GraphTraversal): GraphTraversal {
@@ -1094,6 +1098,7 @@ function secretRecord(row: unknown): SecretRecord {
     kind: 'secrets-manager',
     ...commonSecretFields(row),
     rotationEnabled: optionalBoolean(getMapValue(row, 'rotation')),
+    rotationPending: optionalBoolean(getMapValue(row, 'rotation_pending')) === true,
     lastRotated: stringValue(getMapValue(row, 'rotated')) || null,
     createdAt: stringValue(getMapValue(row, 'created')) || null,
     lastAccessed: stringValue(getMapValue(row, 'accessed')) || null,
@@ -1114,6 +1119,7 @@ function parameterRecord(row: unknown): SecretRecord {
     kind: 'ssm-parameter',
     ...commonSecretFields(row),
     rotationEnabled: null,
+    rotationPending: false,
     lastRotated: null,
     createdAt: null,
     lastAccessed: null,

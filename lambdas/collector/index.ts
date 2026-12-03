@@ -77,7 +77,12 @@ import {
   GetRestApisCommand,
   GetStagesCommand,
 } from '@aws-sdk/client-api-gateway';
-import { LambdaClient, ListFunctionsCommand, ListAliasesCommand } from '@aws-sdk/client-lambda';
+import {
+  LambdaClient,
+  ListFunctionsCommand,
+  ListAliasesCommand,
+  GetFunctionCommand,
+} from '@aws-sdk/client-lambda';
 import { SFNClient, ListStateMachinesCommand } from '@aws-sdk/client-sfn';
 import { EventBridgeClient, ListEventBusesCommand } from '@aws-sdk/client-eventbridge';
 import { DynamoDBClient, ListTablesCommand, DescribeTableCommand } from '@aws-sdk/client-dynamodb';
@@ -140,6 +145,8 @@ import { collectCloudFront } from './src/cloudfront';
 import { collectEks } from './src/eks';
 import { collectIamAccessKeys, collectIamCredentialReport } from './src/iam-posture';
 import { secretAgeProperties } from './src/secret-ages';
+import { rotationPending, rotationSourceProperties } from './src/secret-rotation';
+import { linkContainerImageWorkloads } from './src/container-workload-links';
 import { instanceRoleEdges, listInstanceProfileRoles } from './src/instance-profiles';
 import {
   deriveStatementPrincipalProperties,
@@ -809,6 +816,10 @@ export const collect = async (
   stageDurations.inspector = Date.now() - inspectorStart;
 
   const uniqueNodes = mergeDuplicateNodes(nodes);
+  // Image-to-workload links read the images, repositories and Lambda functions
+  // already collected: ContainerImage --RUNS_ON--> workload gives RULE-003's
+  // image path something to traverse.
+  for (const link of linkContainerImageWorkloads(uniqueNodes, edges)) edges.push(link);
   const exposureCtx: ExposureContext = buildExposureContext(uniqueNodes);
   const stageSucceeded = (service: string) =>
     coverage.some((c) => c.service === service && c.status === 'SUCCEEDED');
@@ -2444,6 +2455,20 @@ async function collectServerless(
           functionName: fn.FunctionName,
         });
       }
+      // ListFunctions omits Code; only image-based functions need one extra
+      // read, for the image URI that links the function to its ContainerImage.
+      // ResolvedImageUri is the digest-pinned form, which survives retagging.
+      let imageUri: string | undefined;
+      if (fn.PackageType === 'Image') {
+        try {
+          const detail = await lambdaClient.send(
+            new GetFunctionCommand({ FunctionName: fn.FunctionName! })
+          );
+          imageUri = detail.Code?.ResolvedImageUri ?? detail.Code?.ImageUri;
+        } catch (e) {
+          throw collectionFailure('Lambda collection', e);
+        }
+      }
       nodes.push({
         id: fnArn,
         label: 'LambdaFunction',
@@ -2456,6 +2481,11 @@ async function collectServerless(
           handler: fn.Handler,
           role: fn.Role,
           code_size: fn.CodeSize,
+          package_type: fn.PackageType,
+          // Only the stable image URI of an image-based function is stored;
+          // GetFunction's Code.Location is a presigned zip URL that expires.
+          // The URI feeds the RUNS_ON link to the ContainerImage.
+          ...(imageUri ? { image_uri: imageUri } : {}),
           timeout: fn.Timeout,
           memory_size: fn.MemorySize,
           vpc_config: fn.VpcConfig,
@@ -2767,6 +2797,8 @@ export async function collectSecrets(
           });
         }
 
+        const rotationSource = rotationSourceProperties(desc);
+        const clearedSecretProperties = [...rotationSource.cleared];
         nodes.push({
           id: secretArn,
           label: 'Secret',
@@ -2779,11 +2811,17 @@ export async function collectSecrets(
             rotation_enabled: desc.RotationEnabled,
             rotation_rules: desc.RotationRules,
             last_rotated: desc.LastRotatedDate?.toISOString(),
+            // A failed rotation leaves a version AWSPENDING without AWSCURRENT;
+            // later rotations keep failing until the label is cleared.
+            rotation_pending: rotationPending(secret.SecretVersionsToStages),
             ...secretAgeProperties(desc, now),
             kms_key_id: desc.KmsKeyId,
             secret_type: secret.Name?.includes('rds') ? 'database' : 'other',
+            ...rotationSource.properties,
             collection_restricted: restricted,
           },
+          // Turning rotation off must clear what it used to point at.
+          ...(clearedSecretProperties.length ? { clearProperties: clearedSecretProperties } : {}),
         });
         edges.push({ from: `arn:aws:iam::${accountId}:root`, to: secretArn, label: 'OWNS' });
 

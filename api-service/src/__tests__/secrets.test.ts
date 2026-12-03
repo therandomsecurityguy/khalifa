@@ -40,6 +40,7 @@ function record(overrides: Partial<SecretRecord> = {}): SecretRecord {
     accountId: '111122223333',
     customerManagedKey: false,
     rotationEnabled: false,
+    rotationPending: false,
     lastRotated: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     lastAccessed: null,
@@ -100,6 +101,10 @@ describe('secretSharing', () => {
 });
 
 describe('toInventoryItem', () => {
+  it('carries the stuck-rotation flag through', () => {
+    expect(toInventoryItem(record({ rotationPending: true }), []).rotationPending).toBe(true);
+    expect(toInventoryItem(record(), []).rotationPending).toBe(false);
+  });
   it('returns only the allowlisted fields', () => {
     const item = toInventoryItem(record({ customerManagedKey: true }), []);
     expect(Object.keys(item).sort()).toEqual(
@@ -119,6 +124,7 @@ describe('toInventoryItem', () => {
         'owner',
         'region',
         'rotationEnabled',
+        'rotationPending',
         'sharing',
       ].sort()
     );

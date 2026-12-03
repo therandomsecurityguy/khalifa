@@ -850,6 +850,8 @@ export interface SecretInventoryItem {
   env: string | null;
   owner: string | null;
   rotationEnabled: boolean | null;
+  // A version stuck AWSPENDING without AWSCURRENT; later rotations keep failing.
+  rotationPending: boolean;
   lastRotated: string | null;
   // Null before the collector recorded dates; lastAccessed is null when never read.
   createdAt: string | null;

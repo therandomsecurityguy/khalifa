@@ -59,6 +59,7 @@ export function toInventoryItem(
     env: record.env,
     owner: record.owner,
     rotationEnabled: record.rotationEnabled,
+    rotationPending: record.rotationPending,
     lastRotated: record.lastRotated,
     createdAt: record.createdAt,
     lastAccessed: record.lastAccessed,
