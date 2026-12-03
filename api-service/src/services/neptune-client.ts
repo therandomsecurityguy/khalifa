@@ -606,6 +606,133 @@ export class NeptuneClient {
     return PLAINTEXT_TYPES.includes(type) && looksLikeSecret(record.name) ? record : null;
   }
 
+  // Assets with DSPM findings, plus assets tagged restricted or secret. Finding
+  // properties hold data types and counts only, never matched values.
+  async listDataAssets(limit: number): Promise<{ items: DataAssetRecord[]; truncated: boolean }> {
+    const [findings, tagged] = await Promise.all([
+      this.executeTraversal((g) =>
+        projectDataFinding(
+          g
+            .V()
+            .hasLabel('DataClassificationFinding')
+            .order()
+            .by(t.id)
+            .limit(limit + 1)
+        )
+      ),
+      this.executeTraversal((g) =>
+        projectDataAsset(
+          g
+            .V()
+            .has('data_classification', P.within(...SENSITIVE_CLASSIFICATIONS))
+            .not(__.hasLabel('DataClassificationFinding'))
+            .order()
+            .by(t.id)
+            .limit(limit + 1)
+        )
+      ),
+    ]);
+
+    const byId = new Map<string, DataAssetRecord>();
+    for (const row of tagged.slice(0, limit)) {
+      const asset = dataAssetRecord(row);
+      if (asset.id) byId.set(asset.id, asset);
+    }
+    for (const row of findings.slice(0, limit)) {
+      const target = listValue(getMapValue(row, 'asset'))[0];
+      if (!target) continue;
+      const asset = byId.get(stringValue(getMapValue(target, 'id'))) ?? dataAssetRecord(target);
+      if (!asset.id) continue;
+      asset.finding = dataFindingRecord(row);
+      byId.set(asset.id, asset);
+    }
+    return {
+      items: [...byId.values()],
+      truncated: findings.length > limit || tagged.length > limit,
+    };
+  }
+
+  // How the DSPM scanner covered each bucket and function on its latest run.
+  async listDataScanCoverage(
+    limit: number
+  ): Promise<{ items: DataScanCoverageRecord[]; truncated: boolean }> {
+    const rows = await this.executeTraversal((g) =>
+      g
+        .V()
+        .hasLabel('DataScanCoverage')
+        .order()
+        .by(t.id)
+        .limit(limit + 1)
+        .project('engine', 'failedEngine', 'errorType', 'checked', 'asset')
+        .by(textValue('engine'))
+        .by(textValue('failed_engine'))
+        .by(textValue('error_type'))
+        .by(textValue('checked_at'))
+        .by(
+          __.out('COVERS')
+            .hasLabel('S3Bucket', 'LambdaFunction')
+            .limit(1)
+            .project('id', 'label', 'name', 'account')
+            .by(t.id)
+            .by(t.label)
+            .by(textValue('name'))
+            .by(textValue('account_id'))
+            .fold()
+        )
+    );
+    const items: DataScanCoverageRecord[] = [];
+    for (const row of rows.slice(0, limit)) {
+      const asset = listValue(getMapValue(row, 'asset'))[0];
+      const id = asset ? stringValue(getMapValue(asset, 'id')) : '';
+      if (!id) continue;
+      items.push({
+        id,
+        type: stringValue(getMapValue(asset, 'label')),
+        name: stringValue(getMapValue(asset, 'name')) || id,
+        accountId: stringValue(getMapValue(asset, 'account')),
+        engine: stringValue(getMapValue(row, 'engine')),
+        failedEngine: stringValue(getMapValue(row, 'failedEngine')),
+        errorType: stringValue(getMapValue(row, 'errorType')),
+        checkedAt: stringValue(getMapValue(row, 'checked')) || null,
+      });
+    }
+    return { items, truncated: rows.length > limit };
+  }
+
+  async getDataScanCoverage(bucketId: string): Promise<string | null> {
+    const rows = await this.executeTraversal((g) =>
+      g.V(`${bucketId}/dspm-coverage`).hasLabel('DataScanCoverage').values('engine')
+    );
+    return rows.length > 0 ? stringValue(rows[0]) : null;
+  }
+
+  // Where the asset's scanner finding matched, as stored: object keys or
+  // variable names with counts, never values.
+  async getDataLocations(assetId: string): Promise<string | null> {
+    const rows = await this.executeTraversal((g) =>
+      g.V(`${assetId}/dspm-finding`).hasLabel('DataClassificationFinding').values('locations')
+    );
+    return rows.length > 0 ? stringValue(rows[0]) : null;
+  }
+
+  // One S3 bucket or Lambda function with its scanner finding, if any.
+  async getDataAsset(id: string): Promise<DataAssetRecord | null> {
+    const [assets, findings] = await Promise.all([
+      this.executeTraversal((g) =>
+        projectDataAsset(g.V(id).hasLabel('S3Bucket', 'LambdaFunction'))
+      ),
+      this.executeTraversal((g) =>
+        projectDataFinding(
+          g.V(id).inE('CLASSIFIES').outV().hasLabel('DataClassificationFinding').limit(1)
+        )
+      ),
+    ]);
+    if (assets.length === 0) return null;
+    const asset = dataAssetRecord(assets[0]);
+    if (findings.length > 0) asset.finding = dataFindingRecord(findings[0]);
+    return asset;
+  }
+
   // Every statement attached to a role, user or group in one account that could
   // bear on reading a secret: Allows that grant a secret read or use NotAction,
   // and Denies. Matching against the secret happens in the caller.
@@ -616,12 +743,38 @@ export class NeptuneClient {
     rows: ReaderRow[];
     truncated: boolean;
   }> {
+    return this.readerRows(
+      (g) => g.V().hasLabel('IamRole', 'IamUser', 'IamGroup').has('account_id', accountId),
+      limit
+    );
+  }
+
+  // The same, for statements that read S3 objects or Lambda configuration.
+  async dataReaderRows(
+    accountId: string,
+    limit: number
+  ): Promise<{
+    rows: ReaderRow[];
+    truncated: boolean;
+  }> {
+    return this.readerRows(
+      (g) => g.V().hasLabel('IamRole', 'IamUser', 'IamGroup').has('account_id', accountId),
+      limit,
+      'grants_data_read'
+    );
+  }
+
+  private async readerRows(
+    start: (g: GraphTraversalSource) => GraphTraversal,
+    limit: number,
+    grantFlag: 'grants_secret_read' | 'grants_data_read' = 'grants_secret_read'
+  ): Promise<{
+    rows: ReaderRow[];
+    truncated: boolean;
+  }> {
     const results = await this.executeTraversal(
       (g) =>
-        g
-          .V()
-          .hasLabel('IamRole', 'IamUser', 'IamGroup')
-          .has('account_id', accountId)
+        start(g)
           .as('principal')
           .out('ATTACHED_TO')
           .coalesce(
@@ -631,7 +784,7 @@ export class NeptuneClient {
           .as('doc')
           .out('CONTAINS')
           .hasLabel('IamPolicyStatement')
-          .or(__.has('grants_secret_read', true), __.has('not_actions'), __.has('effect', 'Deny'))
+          .or(__.has(grantFlag, true), __.has('not_actions'), __.has('effect', 'Deny'))
           .as('statement')
           .limit(limit + 1)
           .select('principal', 'doc', 'statement')
@@ -975,6 +1128,40 @@ export interface SecretShare {
   collected: number;
 }
 
+export interface DataFindingRecord {
+  dataTypes: string[];
+  secretCount: number;
+  sampleSize: number;
+  skippedKms: number;
+  confidence: number;
+  classification: string | null;
+  engine: string | null;
+  scannedAt: string | null;
+}
+
+export interface DataScanCoverageRecord {
+  id: string;
+  type: string;
+  name: string;
+  accountId: string;
+  engine: string;
+  failedEngine: string;
+  errorType: string;
+  checkedAt: string | null;
+}
+
+export interface DataAssetRecord {
+  id: string;
+  label: string;
+  name: string;
+  accountId: string;
+  env: string | null;
+  isPublic: boolean | null;
+  encrypted: boolean | null;
+  tagClassification: string | null;
+  finding: DataFindingRecord | null;
+}
+
 export interface SecretRecord {
   // ssm-plaintext: a String parameter whose name looks like a credential.
   kind: 'secrets-manager' | 'ssm-parameter' | 'ssm-plaintext';
@@ -1080,6 +1267,53 @@ function projectParameter(traversal: GraphTraversal): GraphTraversal {
     .by(textValue('owner'));
 }
 
+// Assets classified restricted or secret by their own tags, without a scan finding.
+const SENSITIVE_CLASSIFICATIONS = ['restricted', 'secret'];
+
+function projectDataFinding(traversal: GraphTraversal): GraphTraversal {
+  return traversal
+    .project(
+      'types',
+      'secrets',
+      'samples',
+      'skipped',
+      'confidence',
+      'classification',
+      'engine',
+      'scanned',
+      'asset'
+    )
+    .by(textValue('pii_types'))
+    .by(textValue('secret_count'))
+    .by(textValue('sample_size'))
+    .by(textValue('skipped_kms'))
+    .by(textValue('confidence'))
+    .by(textValue('data_classification'))
+    .by(textValue('classifier'))
+    .by(textValue('scanned_at'))
+    .by(projectDataAsset(__.out('CLASSIFIES').limit(1)).fold());
+}
+
+function projectDataAsset(traversal: GraphTraversal): GraphTraversal {
+  return traversal
+    .project('id', 'label', 'name', 'account', 'env', 'public', 'encrypted', 'tag')
+    .by(t.id)
+    .by(t.label)
+    .by(textValue('name'))
+    .by(textValue('account_id'))
+    .by(textValue('env'))
+    .by(
+      __.coalesce(
+        __.values('is_publicly_accessible'),
+        __.values('is_internet_exposed'),
+        __.values('publicly_accessible'),
+        __.constant('')
+      )
+    )
+    .by(textValue('default_encryption'))
+    .by(textValue('data_classification'));
+}
+
 const PLAINTEXT_TYPES = ['String', 'StringList'];
 const MAX_PLAINTEXT_SCAN = 20_000;
 // Names people give credentials. Matched on the name only; values are never read.
@@ -1144,6 +1378,44 @@ function commonSecretFields(row: unknown) {
     env: stringValue(getMapValue(row, 'env')) || null,
     owner: stringValue(getMapValue(row, 'owner')) || null,
   };
+}
+
+function dataAssetRecord(row: unknown): DataAssetRecord {
+  return {
+    id: stringValue(getMapValue(row, 'id')),
+    label: stringValue(getMapValue(row, 'label')),
+    name: stringValue(getMapValue(row, 'name')),
+    accountId: stringValue(getMapValue(row, 'account')),
+    env: stringValue(getMapValue(row, 'env')) || null,
+    isPublic: optionalBoolean(getMapValue(row, 'public')),
+    encrypted: optionalBoolean(getMapValue(row, 'encrypted')),
+    tagClassification: stringValue(getMapValue(row, 'tag')) || null,
+    finding: null,
+  };
+}
+
+function dataFindingRecord(row: unknown): DataFindingRecord {
+  let types: unknown = [];
+  try {
+    types = JSON.parse(stringValue(getMapValue(row, 'types')) || '[]');
+  } catch {
+    types = [];
+  }
+  return {
+    dataTypes: Array.isArray(types) ? types.filter((type) => typeof type === 'string') : [],
+    secretCount: countValue(getMapValue(row, 'secrets')),
+    sampleSize: countValue(getMapValue(row, 'samples')),
+    skippedKms: countValue(getMapValue(row, 'skipped')),
+    confidence: Number(stringValue(getMapValue(row, 'confidence'))) || 0,
+    classification: stringValue(getMapValue(row, 'classification')) || null,
+    engine: stringValue(getMapValue(row, 'engine')) || null,
+    scannedAt: stringValue(getMapValue(row, 'scanned')) || null,
+  };
+}
+
+function countValue(value: unknown): number {
+  const count = Number(stringValue(value));
+  return Number.isSafeInteger(count) && count > 0 ? count : 0;
 }
 
 function optionalBoolean(value: unknown): boolean | null {

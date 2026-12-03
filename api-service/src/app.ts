@@ -12,6 +12,7 @@ import {
   assignIssue,
 } from './routes/issues';
 import { listAccounts, searchAttackPaths, simulateAttackPaths } from './routes/attack-paths';
+import { getDataAsset, getDataSecurity } from './routes/data-security';
 import { listAttackScenarios, runAttackScenario } from './routes/attack-scenarios';
 import { getDataSources } from './routes/data-sources';
 import { createServiceToken, listServiceTokens, revokeServiceToken } from './routes/service-tokens';
@@ -188,6 +189,14 @@ app.get('/attack-scenarios', requireViewer, listAttackScenarios);
 app.get('/attack-scenarios/:id', requireViewer, expensiveRateLimiter, runAttackScenario);
 app.get('/accounts', requireViewer, listAccounts);
 app.get('/data-sources', requireViewer, expensiveRateLimiter, getDataSources);
+app.get('/data-security', requireViewer, expensiveRateLimiter, getDataSecurity);
+app.get(
+  '/data-security/*arn',
+  validateArnPathParam('arn'),
+  requireViewer,
+  expensiveRateLimiter,
+  getDataAsset
+);
 app.get('/secrets', requireViewer, expensiveRateLimiter, listSecrets);
 app.get('/secrets/reader-counts', requireViewer, expensiveRateLimiter, listSecretReaderCounts);
 app.get(

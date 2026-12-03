@@ -25,6 +25,24 @@ export function statementGrantsSecretRead(actions: unknown): boolean {
   return list.some((action) => typeof action === 'string' && actionGrantsSecretRead(action));
 }
 
+// Actions that read an object's contents or a function's environment variables,
+// where the DSPM scanner finds sensitive data.
+const DATA_READ_ACTIONS = [
+  's3:getobject',
+  's3:getobjectversion',
+  'lambda:getfunction',
+  'lambda:getfunctionconfiguration',
+];
+
+export function statementGrantsDataRead(actions: unknown): boolean {
+  const list = Array.isArray(actions) ? actions : actions ? [actions] : [];
+  return list.some(
+    (action) =>
+      typeof action === 'string' &&
+      DATA_READ_ACTIONS.some((target) => globMatch(action.toLowerCase(), target))
+  );
+}
+
 export function isWildcardSecretResource(resource: string): boolean {
   if (resource === '*') return true;
   if (!/^arn:aws(?:-us-gov|-cn)?:secretsmanager:/.test(resource)) return false;
@@ -119,11 +137,13 @@ export function deriveStatementSecretProperties(
   accountId: string
 ): {
   grants_secret_read: boolean;
+  grants_data_read: boolean;
   secret_grant_scope: SecretGrantScope;
   has_cross_account_principal: boolean;
 } {
   return {
     grants_secret_read: stmt?.Effect === 'Allow' && statementGrantsSecretRead(stmt?.Action),
+    grants_data_read: stmt?.Effect === 'Allow' && statementGrantsDataRead(stmt?.Action),
     secret_grant_scope: deriveSecretGrantScope(stmt),
     has_cross_account_principal: hasCrossAccountPrincipal(stmt, accountId),
   };

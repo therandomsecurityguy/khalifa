@@ -156,6 +156,100 @@ export interface SecretInventoryItem {
   }>;
 }
 
+// Data security: data types and counts only. Matched values, samples and
+// object keys are never stored, so they can never be returned.
+
+export interface DataSecurityFinding {
+  dataTypes: string[];
+  secretCount: number;
+  sampleSize: number;
+  skippedKms: number;
+  confidence: number;
+  classification: DataClassification | null;
+  engine: 'macie' | 'regex' | null;
+  scannedAt: string | null;
+}
+
+export interface DataSecurityAsset {
+  id: string;
+  type: string;
+  name: string;
+  accountId: string;
+  env: string | null;
+  isPublic: boolean | null;
+  encrypted: boolean | null;
+  // From the data_classification tag; null when untagged or not a known level.
+  tagClassification: DataClassification | null;
+  // Null when the asset is only tagged and no scan has found anything on it.
+  finding: DataSecurityFinding | null;
+  // How the DSPM scanner covered it on its latest run; null for non-buckets.
+  scannedBy: DataScanEngine | null;
+}
+
+export type DataScanEngine = 'macie' | 'regex' | 'none' | 'failed';
+
+export type DataScanErrorType =
+  'throttled' | 'access-denied' | 'not-found' | 'invalid-request' | 'other';
+
+export interface DataScanCoverageItem {
+  id: string;
+  name: string;
+  accountId: string;
+  errorType?: DataScanErrorType;
+}
+
+export interface DataScanCoverageGroup {
+  count: number;
+  items: DataScanCoverageItem[];
+}
+
+export interface DataScanCoverage {
+  // Buckets on the latest scan, by how each was covered.
+  total: number;
+  counts: Record<DataScanEngine, number>;
+  checkedAt: string | null;
+  macie: { scanned: DataScanCoverageGroup; failed: DataScanCoverageGroup };
+  regex: {
+    scanned: DataScanCoverageGroup;
+    failed: DataScanCoverageGroup;
+    functions: DataScanCoverageGroup;
+  };
+  notScanned: DataScanCoverageGroup;
+  truncated: boolean;
+}
+
+export interface DataTypeInfo {
+  type: string;
+  category: DataCategory;
+  sensitivity: 'high' | 'medium';
+  frameworks: readonly DataFramework[];
+}
+
+export interface DataTypeSummary extends DataTypeInfo {
+  assets: number;
+}
+
+export interface DataSecurityAlert {
+  id: string;
+  ruleId: string;
+  title: string;
+  severity: Severity;
+  riskScore: number;
+  assetName: string;
+  assetType: string;
+}
+
+export interface DataSecurityResponse {
+  assets: DataSecurityAsset[];
+  dataTypes: DataTypeSummary[];
+  alerts: {
+    bySeverity: Record<Severity, number>;
+  };
+  coverage: DataScanCoverage;
+  truncated: boolean;
+  issuesUnavailable: boolean;
+}
+
 export interface AttackPathDetail {
   nodes: GraphVertex[];
   edges: GraphEdge[];
@@ -256,8 +350,14 @@ export interface AttackScenarioRunResponse {
 }
 
 // Single source of truth lives with the likelihood it tempers.
-import type { CoverageLevel, IssueRemediation, IssueSlo } from '@khalifa/risk-engine';
-export type { CoverageLevel };
+import type {
+  CoverageLevel,
+  DataCategory,
+  DataFramework,
+  IssueRemediation,
+  IssueSlo,
+} from '@khalifa/risk-engine';
+export type { CoverageLevel, DataCategory, DataFramework };
 
 export interface CoverageStatement {
   level: CoverageLevel;
