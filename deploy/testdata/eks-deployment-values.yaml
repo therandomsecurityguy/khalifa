@@ -49,6 +49,7 @@ config:
   postureTrendsTable: validation-khalifa-posture-trends
   accessAnalyzerTable: validation-khalifa-access-analyzer
   behaviorBaselineTable: validation-khalifa-behavior-baselines
+  ruleQualityTable: validation-khalifa-rule-quality
   leastPrivilegeTable: validation-khalifa-least-privilege
   aiUseCasesTable: validation-khalifa-ai-use-cases
   serviceTokensTable: validation-khalifa-service-tokens

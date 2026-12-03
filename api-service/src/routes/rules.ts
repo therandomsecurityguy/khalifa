@@ -1,17 +1,22 @@
 import type { Request, Response } from 'express';
 import {
   buildRuleQuality,
+  compareRuleQuality,
   DynamoDBIssueRepository,
   getRuleById,
   riskRules,
+  RuleQualityStore,
   RULE_QUALITY_MIN_HANDLED,
   RULE_QUALITY_NOISY_DISMISSAL_RATE,
   RULE_QUALITY_RELIABLE_DISMISSAL_RATE,
   techniquesForRule,
+  type RuleQuality,
+  type StoredRuleQuality,
 } from '@khalifa/risk-engine';
 import type { RuleQualityResponse } from '../types';
 
 const issueStore = new DynamoDBIssueRepository();
+const qualityStore = new RuleQualityStore();
 
 function publicRule(rule: (typeof riskRules)[number]) {
   return {
@@ -31,13 +36,34 @@ export async function listRules(_req: Request, res: Response): Promise<void> {
 
 // Per-rule quality: the human outcome of every issue a rule ever raised. A
 // suppressed issue was judged not worth fixing; a resolved one stopped
-// matching. dismissalRate is the noise proxy the verdict and, later, the
-// auto-ticket decision read. Bounded by the same StatusIndex reads the issue
-// summary uses.
+// matching. dismissalRate is the noise proxy the verdict reads. The risk run
+// persists a snapshot each run; the latest one is served here. When no
+// snapshot exists yet (or the store is unreadable), the same shape is
+// computed live from the issue counts, bounded by the same StatusIndex reads
+// the issue summary uses.
+async function storedQuality(): Promise<StoredRuleQuality[] | null> {
+  try {
+    const rows = await qualityStore.getAll();
+    return rows.length > 0 ? rows : null;
+  } catch (error) {
+    console.error('Error reading stored rule quality:', error);
+    return null;
+  }
+}
+
 export async function getRuleQuality(_req: Request, res: Response): Promise<void> {
   try {
-    const counts = await issueStore.getRuleStatusCounts();
-    const rules = buildRuleQuality(counts).map((quality) => {
+    const stored = await storedQuality();
+    const qualities: RuleQuality[] = stored
+      ? [...stored].sort(compareRuleQuality)
+      : buildRuleQuality(await issueStore.getRuleStatusCounts());
+    const generatedAt = stored
+      ? stored.reduce(
+          (newest, row) => (row.evaluatedAt > newest ? row.evaluatedAt : newest),
+          stored[0].evaluatedAt
+        )
+      : new Date().toISOString();
+    const rules = qualities.map((quality) => {
       const rule = getRuleById(quality.ruleId);
       return {
         ...quality,
@@ -56,7 +82,7 @@ export async function getRuleQuality(_req: Request, res: Response): Promise<void
         reliableDismissalRate: RULE_QUALITY_RELIABLE_DISMISSAL_RATE,
         noisyDismissalRate: RULE_QUALITY_NOISY_DISMISSAL_RATE,
       },
-      generatedAt: new Date().toISOString(),
+      generatedAt,
     };
     res.json(body);
   } catch (error) {

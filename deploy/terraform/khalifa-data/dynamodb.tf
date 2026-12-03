@@ -282,6 +282,32 @@ resource "aws_dynamodb_table" "least_privilege" {
   tags = merge(var.tags, { Name = "${local.name}-least-privilege" })
 }
 
+# Latest per-rule quality snapshot, one row per rule, overwritten by each risk
+# run; the API reads it for the rule-quality dashboard.
+resource "aws_dynamodb_table" "rule_quality" {
+  name         = "${local.name}-rule-quality"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "ruleId"
+
+  attribute {
+    name = "ruleId"
+    type = "S"
+  }
+
+  deletion_protection_enabled = true
+
+  point_in_time_recovery {
+    enabled = true
+  }
+
+  server_side_encryption {
+    enabled     = true
+    kms_key_arn = aws_kms_key.this.arn
+  }
+
+  tags = merge(var.tags, { Name = "${local.name}-rule-quality" })
+}
+
 # Observed reachability for the flow-log-analyzer: one row per network
 # interface, overwritten each run and expired by TTL. The collector reads it
 # when it collects instances.

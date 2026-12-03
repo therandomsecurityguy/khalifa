@@ -86,6 +86,7 @@ config:
   postureTrendsTable: ''
   accessAnalyzerTable: ''
   behaviorBaselineTable: ''
+  ruleQualityTable: ''
   trafficObservationsTable: ''
   threatIndicatorsTable: ''
   threatIntelCveListS3Uri: ''

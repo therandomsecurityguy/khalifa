@@ -234,6 +234,31 @@ run "data_plane" {
   }
 
   assert {
+    condition = (
+      aws_dynamodb_table.rule_quality.hash_key == "ruleId" &&
+      aws_dynamodb_table.rule_quality.deletion_protection_enabled
+    )
+    error_message = "Rule quality snapshots must be keyed by rule id with deletion protection."
+  }
+
+  assert {
+    condition = (
+      contains(
+        jsondecode(aws_iam_role_policy.api.policy).Statement[0].Resource,
+        aws_dynamodb_table.rule_quality.arn
+      ) &&
+      contains(
+        flatten([
+          for statement in jsondecode(aws_iam_role_policy.rule_runner.policy).Statement :
+          statement.Resource if statement.Sid == "DynamoDb"
+        ]),
+        aws_dynamodb_table.rule_quality.arn
+      )
+    )
+    error_message = "The API and the rule-runner must both reach the rule-quality table."
+  }
+
+  assert {
     condition = one([
       for statement in jsondecode(aws_iam_role_policy.cloudtrail_analyzer.policy).Statement :
       statement if statement.Sid == "NeptuneRead"

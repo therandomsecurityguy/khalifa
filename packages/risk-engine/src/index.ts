@@ -126,6 +126,7 @@ export {
 } from './attack-scenarios';
 export {
   buildRuleQuality,
+  compareRuleQuality,
   RULE_QUALITY_MIN_HANDLED,
   RULE_QUALITY_RELIABLE_DISMISSAL_RATE,
   RULE_QUALITY_NOISY_DISMISSAL_RATE,
@@ -133,3 +134,4 @@ export {
   type RuleQualityVerdict,
   type RuleStatusCounts,
 } from './rule-quality';
+export { RuleQualityStore, type StoredRuleQuality } from './rule-quality-store';
