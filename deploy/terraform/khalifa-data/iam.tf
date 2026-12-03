@@ -538,6 +538,7 @@ resource "aws_iam_role_policy" "cloudtrail_analyzer" {
           Resource = [
             aws_dynamodb_table.access_analyzer.arn,
             "${aws_dynamodb_table.access_analyzer.arn}/index/*",
+            aws_dynamodb_table.behavior_baselines.arn,
           ]
         },
         {

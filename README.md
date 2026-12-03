@@ -123,14 +123,14 @@ Then add yourself to Cognito (`aws cognito-idp admin-add-user-to-group ... khali
 
 Collection and compliance share the rule-runner image. Command selects the entrypoint:
 
-| Command                  | Model      | Required configuration                                                                                               | Retry owner                                                                  |
-| ------------------------ | ---------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `organization-collector` | CronJob    | `AWS_REGION`, collection scope, `HOME_ACCOUNT_ID`, `COLLECTOR_EXTERNAL_ID`, `GRAPH_WRITER_URL`, `GRAPH_WRITER_TOKEN` | batch retries on 503, account retries for transient failures, then Job retry |
-| `incremental-collector`  | Deployment | organization settings + `SQS_QUEUE_URL`                                                                              | SQS visibility + DLQ                                                         |
-| `graph-writer`           | Deployment | `AWS_REGION`, `NEPTUNE_ENDPOINT`, `GRAPH_WRITER_TOKEN`                                                               | Neptune retries                                                              |
-| `compliance`             | CronJob    | `NEPTUNE_ENDPOINT`, `COMPLIANCE_EVIDENCE_TABLE`, `COMPLIANCE_REPORTS_TABLE`                                          | Job retry                                                                    |
-| `cloudtrail-analyzer`    | CronJob    | `ATHENA_DATABASE`, `ATHENA_WORKGROUP`, `ATHENA_RESULTS_S3_LOCATION`, `ACCESS_ANALYZER_TABLE`                         | Job retry                                                                    |
-| `risk`                   | CronJob    | `NEPTUNE_ENDPOINT`                                                                                                   | Job retry                                                                    |
+| Command                  | Model      | Required configuration                                                                                                  | Retry owner                                                                  |
+| ------------------------ | ---------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `organization-collector` | CronJob    | `AWS_REGION`, collection scope, `HOME_ACCOUNT_ID`, `COLLECTOR_EXTERNAL_ID`, `GRAPH_WRITER_URL`, `GRAPH_WRITER_TOKEN`    | batch retries on 503, account retries for transient failures, then Job retry |
+| `incremental-collector`  | Deployment | organization settings + `SQS_QUEUE_URL`                                                                                 | SQS visibility + DLQ                                                         |
+| `graph-writer`           | Deployment | `AWS_REGION`, `NEPTUNE_ENDPOINT`, `GRAPH_WRITER_TOKEN`                                                                  | Neptune retries                                                              |
+| `compliance`             | CronJob    | `NEPTUNE_ENDPOINT`, `COMPLIANCE_EVIDENCE_TABLE`, `COMPLIANCE_REPORTS_TABLE`                                             | Job retry                                                                    |
+| `cloudtrail-analyzer`    | CronJob    | `ATHENA_DATABASE`, `ATHENA_WORKGROUP`, `ATHENA_RESULTS_S3_LOCATION`, `ACCESS_ANALYZER_TABLE`, `BEHAVIOR_BASELINE_TABLE` | Job retry                                                                    |
+| `risk`                   | CronJob    | `NEPTUNE_ENDPOINT`                                                                                                      | Job retry                                                                    |
 
 `COLLECTION_CONCURRENCY` is capped at 20. Every command supports `--check`. Workers drain on `SIGINT` / `SIGTERM`. Graph-writer mutations need a bearer token; NetworkPolicy allows collector pods only.
 
@@ -165,6 +165,7 @@ EKS uses [`deploy/helm/khalifa/values.yaml`](deploy/helm/khalifa/values.yaml). T
 | `NEPTUNE_ENDPOINT` (auth)                     | Graph access uses SigV4 from the execution role; no Neptune auth secret is read                                                                           | —                               |
 | `ISSUES_TABLE`                                | DynamoDB issues table                                                                                                                                     | `SecurityIssues`                |
 | `ACCESS_ANALYZER_TABLE`                       | CloudTrail usage cache                                                                                                                                    | `AccessAnalyzerCache`           |
+| `BEHAVIOR_BASELINE_TABLE`                     | Stored per-principal behavior baselines for the analyzer's UEBA deviation scoring                                                                         | `BehaviorBaselines`             |
 | `TRAFFIC_OBSERVATIONS_TABLE`                  | Observed-traffic cache for the EC2 collector (empty disables the read)                                                                                    | `TrafficObservations`           |
 | `THREAT_INDICATORS_TABLE`                     | Threat-intel indicators read by the rule runner                                                                                                           | `ThreatIndicators`              |
 | `SERVICE_TOKENS_TABLE`                        | DynamoDB table holding service-token metadata and secret hashes                                                                                           | `ServiceTokens`                 |

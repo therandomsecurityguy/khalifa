@@ -206,6 +206,35 @@ resource "aws_dynamodb_table" "access_analyzer" {
   tags = merge(var.tags, { Name = "${local.name}-access-analyzer" })
 }
 
+resource "aws_dynamodb_table" "behavior_baselines" {
+  name         = "${local.name}-behavior-baselines"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "principalArn"
+
+  attribute {
+    name = "principalArn"
+    type = "S"
+  }
+
+  ttl {
+    attribute_name = "ttl"
+    enabled        = true
+  }
+
+  deletion_protection_enabled = true
+
+  point_in_time_recovery {
+    enabled = true
+  }
+
+  server_side_encryption {
+    enabled     = true
+    kms_key_arn = aws_kms_key.this.arn
+  }
+
+  tags = merge(var.tags, { Name = "${local.name}-behavior-baselines" })
+}
+
 resource "aws_dynamodb_table" "least_privilege" {
   name         = "${local.name}-least-privilege"
   billing_mode = "PAY_PER_REQUEST"

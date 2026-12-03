@@ -1,12 +1,12 @@
+import { AthenaClient, type Row } from '@aws-sdk/client-athena';
+import { fetchAthenaRows, startAthenaQuery, waitForAthenaQuery } from '../shared/athena-query';
 import {
-  AthenaClient,
-  StartQueryExecutionCommand,
-  GetQueryExecutionCommand,
-  GetQueryResultsCommand,
-  type Row,
-} from '@aws-sdk/client-athena';
-import { DynamoDBClient, BatchWriteItemCommand, type WriteRequest } from '@aws-sdk/client-dynamodb';
-import { marshall } from '@aws-sdk/util-dynamodb';
+  BatchGetItemCommand,
+  BatchWriteItemCommand,
+  DynamoDBClient,
+  type WriteRequest,
+} from '@aws-sdk/client-dynamodb';
+import { marshall, unmarshall } from '@aws-sdk/util-dynamodb';
 import { randomUUID } from 'crypto';
 import { NeptuneRuntimeClient } from '@khalifa/risk-engine';
 import type { GraphNode, GraphReconcile } from '../shared/types';
@@ -27,6 +27,20 @@ import {
 import { detectDeniedSpikes, parseDeniedCountRow } from './src/baseline';
 import { BLAST_RADIUS_WEIGHTS, fetchBlastRadii, type BlastRadius } from './src/blast-radius';
 import {
+  baselineWindowBounds,
+  buildBaselineItems,
+  buildBaselineQueries,
+  buildRecentReadsQuery,
+  parseBaselineActivityRow,
+  parseBaselineHourRow,
+  parseBaselineIpRow,
+  parseBaselineServiceRow,
+  parseRecentSecretReadRow,
+  secretReadAnomalies,
+  type PrincipalBaseline,
+  type RecentSecretReadRow,
+} from './src/baselines';
+import {
   buildInvocationVolumeQuery,
   detectInvocationSpikes,
   parseInvocationCountRow,
@@ -44,6 +58,10 @@ const MAX_ANALYSIS_DAYS = 365;
 const BATCH_SIZE = 25;
 const MAX_BATCH_WRITE_ATTEMPTS = 5;
 const BATCH_WRITE_BASE_DELAY_MS = 100;
+// Stored baselines outlive a few runs by design so a refresh failure still
+// has a profile to compare against; a stale item is ignored after two days.
+const BASELINE_TTL_DAYS = 120;
+const BASELINE_STALE_AFTER_DAYS = 2;
 
 interface AnalyzerEvent {
   days?: number;
@@ -54,6 +72,7 @@ interface AnalyzerConfig {
   athenaWorkgroup: string;
   athenaResultsLocation: string;
   accessAnalyzerTable: string;
+  behaviorBaselineTable: string;
   neptuneEndpoint: string;
   analysisDays: number;
   graphWriterFunctionName: string;
@@ -129,14 +148,14 @@ export async function analyzeCloudTrail(
   logger.info(`Starting CloudTrail analysis for last ${days} days`);
 
   try {
-    const queryExecutionId = await executeAthenaQuery(
+    const queryExecutionId = await startAthenaQuery(
       buildUsageQuery(days, config.athenaDatabase),
       config,
       dependencies.athenaClient
     );
     logger.info(`Athena query started: ${queryExecutionId}`);
 
-    await waitForQueryCompletion(
+    await waitForAthenaQuery(
       queryExecutionId,
       dependencies.athenaClient,
       dependencies.sleep,
@@ -215,6 +234,7 @@ function loadConfig(environment: NodeJS.ProcessEnv): AnalyzerConfig {
     athenaWorkgroup: environment.ATHENA_WORKGROUP || 'khalifa-cloudtrail-analysis',
     athenaResultsLocation: normalizeAthenaResultsLocation(environment.ATHENA_RESULTS_S3_LOCATION),
     accessAnalyzerTable: environment.ACCESS_ANALYZER_TABLE || 'AccessAnalyzerCache',
+    behaviorBaselineTable: environment.BEHAVIOR_BASELINE_TABLE || 'BehaviorBaselines',
     neptuneEndpoint: environment.NEPTUNE_ENDPOINT || '',
     analysisDays: validateAnalysisDays(environment.ANALYSIS_DAYS || '90', 'ANALYSIS_DAYS'),
     graphWriterFunctionName: environment.GRAPH_WRITER_FUNCTION_NAME || '',
@@ -252,94 +272,29 @@ function buildUsageQuery(days: number, database: string): string {
   `;
 }
 
-async function executeAthenaQuery(
+// The shared Athena run-loop: start, poll to completion, then page the raw
+// rows (one header row skipped per page).
+async function runAthenaRows(
   query: string,
   config: AnalyzerConfig,
-  athenaClient: AthenaClient
-): Promise<string> {
-  const result = await athenaClient.send(
-    new StartQueryExecutionCommand({
-      QueryString: query,
-      ResultConfiguration: {
-        OutputLocation: config.athenaResultsLocation,
-      },
-      WorkGroup: config.athenaWorkgroup,
-    })
+  dependencies: AnalyzerDependencies
+): Promise<Row[]> {
+  const executionId = await startAthenaQuery(query, config, dependencies.athenaClient);
+  await waitForAthenaQuery(
+    executionId,
+    dependencies.athenaClient,
+    dependencies.sleep,
+    dependencies.signal
   );
-
-  if (!result.QueryExecutionId) {
-    throw new Error('Failed to start Athena query: response did not include a query execution ID');
-  }
-
-  return result.QueryExecutionId;
-}
-
-async function waitForQueryCompletion(
-  executionId: string,
-  athenaClient: AthenaClient,
-  sleep: (milliseconds: number) => Promise<void>,
-  signal?: AbortSignal
-): Promise<void> {
-  const maxAttempts = 50;
-  const delayMs = 5000;
-
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const result = await athenaClient.send(
-      new GetQueryExecutionCommand({ QueryExecutionId: executionId })
-    );
-
-    if (signal?.aborted) {
-      throw new Error('CloudTrail analysis aborted');
-    }
-
-    const state = result.QueryExecution?.Status?.State;
-    if (state === 'SUCCEEDED') return;
-    if (state === 'FAILED' || state === 'CANCELLED') {
-      throw new Error(`Athena query ${state}: ${result.QueryExecution?.Status?.StateChangeReason}`);
-    }
-    if (state !== 'QUEUED' && state !== 'RUNNING') {
-      throw new Error(`Athena query returned unexpected state: ${state || 'missing'}`);
-    }
-
-    await sleep(delayMs);
-  }
-
-  throw new Error('Athena query timed out');
+  return fetchAthenaRows(executionId, dependencies.athenaClient);
 }
 
 async function fetchQueryResults(
   executionId: string,
   athenaClient: AthenaClient
 ): Promise<CloudTrailUsageRecord[]> {
-  const rows = await fetchRawRows(executionId, athenaClient);
+  const rows = await fetchAthenaRows(executionId, athenaClient);
   return rows.map((row, index) => parseResultRow(row, index + 2));
-}
-
-async function fetchRawRows(executionId: string, athenaClient: AthenaClient): Promise<Row[]> {
-  const rows: Row[] = [];
-  let nextToken: string | undefined;
-  let isFirstRow = true;
-
-  do {
-    const response = await athenaClient.send(
-      new GetQueryResultsCommand({
-        QueryExecutionId: executionId,
-        NextToken: nextToken,
-      })
-    );
-
-    for (const row of (response.ResultSet?.Rows || []) as Row[]) {
-      if (isFirstRow) {
-        isFirstRow = false;
-        continue;
-      }
-      rows.push({ Data: row.Data || [] });
-    }
-
-    nextToken = response.NextToken;
-  } while (nextToken);
-
-  return rows;
 }
 
 function round3(value: number): number {
@@ -364,11 +319,12 @@ export async function closeAnalyzerGraphClient(): Promise<void> {
   if (open) await open.close();
 }
 
-// Joint scoring: a deviation is weighted by the principal's CIEM blast radius
-// so a deviating principal that is admin — or can escalate to one — ranks
-// above a deviating principal that is not. Fail-soft: an unreadable graph
-// leaves every radius 'unknown' (a documented middle weight), never a silent
-// 'none' that would flatten the ranking.
+// Joint scoring: a deviation — a stored-baseline deviationScore or an
+// invocation-volume deviation — is weighted by the principal's CIEM blast
+// radius so a deviating principal that is admin — or can escalate to one —
+// ranks above a deviating principal that is not. Fail-soft: an unreadable
+// graph leaves every radius 'unknown' (a documented middle weight), never a
+// silent 'none' that would flatten the ranking.
 async function applyBlastRadii(
   records: AnomalyRecord[],
   config: AnalyzerConfig,
@@ -377,7 +333,7 @@ async function applyBlastRadii(
   const principals = [
     ...new Set(
       records
-        .filter((record) => record.deviation !== undefined)
+        .filter((record) => record.deviation !== undefined || record.deviationScore !== undefined)
         .map((record) => record.principalArn)
     ),
   ];
@@ -396,14 +352,119 @@ async function applyBlastRadii(
   }
 
   return records.map((record) => {
-    if (record.deviation === undefined) return record;
+    const deviation = record.deviationScore ?? record.deviation;
+    if (deviation === undefined) return record;
     const radius = radii.get(record.principalArn) ?? 'unknown';
     return {
       ...record,
       principalBlastRadius: radius,
-      deviationFactor: round3(record.deviation * BLAST_RADIUS_WEIGHTS[radius]),
+      deviationFactor: round3(deviation * BLAST_RADIUS_WEIGHTS[radius]),
     };
   });
+}
+
+async function runRecentSecretReads(
+  config: AnalyzerConfig,
+  dependencies: AnalyzerDependencies
+): Promise<RecentSecretReadRow[]> {
+  const rows = await runAthenaRows(
+    buildRecentReadsQuery(config.athenaDatabase).sql,
+    config,
+    dependencies
+  );
+  return rows.map((row, index) => parseRecentSecretReadRow(row.Data || [], index + 2));
+}
+
+// Refresh the stored per-principal baselines from the baseline window, then
+// fall back to the stored items (while still fresh) when the refresh fails;
+// an unreadable store leaves the fixed cold-start thresholds in charge.
+async function refreshBaselines(
+  days: number,
+  config: AnalyzerConfig,
+  dependencies: AnalyzerDependencies,
+  principals: string[]
+): Promise<Map<string, PrincipalBaseline>> {
+  const now = dependencies.now();
+  try {
+    const rows: Row[][] = [];
+    for (const query of buildBaselineQueries(config.athenaDatabase, days)) {
+      rows.push(await runAthenaRows(query.sql, config, dependencies));
+    }
+    const activity = rows[0].map((row, index) =>
+      parseBaselineActivityRow(row.Data || [], index + 2)
+    );
+    const ips = rows[1].map((row, index) => parseBaselineIpRow(row.Data || [], index + 2));
+    const services = rows[2].map((row, index) =>
+      parseBaselineServiceRow(row.Data || [], index + 2)
+    );
+    const hours = rows[3].map((row, index) => parseBaselineHourRow(row.Data || [], index + 2));
+
+    const items = buildBaselineItems(
+      { activity, ips, services, hours },
+      {
+        ...baselineWindowBounds(days, now),
+        updatedAt: now.toISOString(),
+        ttl: Math.floor(now.getTime() / 1000) + BASELINE_TTL_DAYS * 86400,
+      }
+    );
+    if (items.length > 0) {
+      await writeBaselineItems(items, config.behaviorBaselineTable, dependencies);
+    }
+    logger.info(`Behavior baselines refreshed for ${items.length} principals`);
+    return new Map(items.map((item) => [item.principalArn, item]));
+  } catch (error) {
+    logger.error(
+      `Baseline refresh failed; reading stored baselines instead: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+
+  try {
+    const stored = await readBaselines(config.behaviorBaselineTable, dependencies, principals, now);
+    logger.warn(`Using ${stored.size} stored baseline(s) after a refresh failure`);
+    return stored;
+  } catch (error) {
+    logger.error(
+      `Stored baselines unreadable; secret reads fall back to fixed thresholds: ${error instanceof Error ? error.message : String(error)}`
+    );
+    return new Map();
+  }
+}
+
+async function writeBaselineItems(
+  items: PrincipalBaseline[],
+  tableName: string,
+  dependencies: AnalyzerDependencies
+): Promise<void> {
+  for (let i = 0; i < items.length; i += BATCH_SIZE) {
+    const requests = items.slice(i, i + BATCH_SIZE).map<WriteRequest>((item) => ({
+      PutRequest: { Item: marshall(item) },
+    }));
+    await writeBatchWithRetry(requests, tableName, dependencies.dynamoClient, dependencies.sleep);
+  }
+}
+
+async function readBaselines(
+  tableName: string,
+  dependencies: AnalyzerDependencies,
+  principals: string[],
+  now: Date
+): Promise<Map<string, PrincipalBaseline>> {
+  const baselines = new Map<string, PrincipalBaseline>();
+  const staleAfter = now.getTime() - BASELINE_STALE_AFTER_DAYS * 86_400_000;
+  for (let i = 0; i < principals.length; i += 100) {
+    const keys = principals.slice(i, i + 100).map((principalArn) => ({
+      principalArn: { S: principalArn },
+    }));
+    const response = await dependencies.dynamoClient.send(
+      new BatchGetItemCommand({ RequestItems: { [tableName]: { Keys: keys } } })
+    );
+    for (const raw of response.Responses?.[tableName] ?? []) {
+      const item = unmarshall(raw) as PrincipalBaseline;
+      if (Date.parse(item.updatedAt) < staleAfter) continue;
+      baselines.set(item.principalArn, item);
+    }
+  }
+  return baselines;
 }
 
 async function detectAnomalies(
@@ -422,23 +483,21 @@ async function detectAnomalies(
   const runId = randomUUID();
   let written = 0;
 
+  const writeNodes = async (records: AnomalyRecord[]): Promise<void> => {
+    if (records.length === 0) return;
+    const result = await dependencies.writeAnomalies({
+      nodes: buildAnomalyNodes(records, runId, observedAt),
+      observedAt,
+    });
+    written += result.written;
+  };
+
   for (const anomalyQuery of buildAnomalyQueries(
     config.athenaDatabase,
     days,
     config.canaryPrincipalArns
   )) {
-    const executionId = await executeAthenaQuery(
-      anomalyQuery.sql,
-      config,
-      dependencies.athenaClient
-    );
-    await waitForQueryCompletion(
-      executionId,
-      dependencies.athenaClient,
-      dependencies.sleep,
-      dependencies.signal
-    );
-    const rows = await fetchRawRows(executionId, dependencies.athenaClient);
+    const rows = await runAthenaRows(anomalyQuery.sql, config, dependencies);
     // The denied-spike query returns daily counts, not finished anomalies:
     // the deviation decision (baseline mean and spread, floor, cold-start
     // fallback) runs here so it is testable against historical windows.
@@ -461,28 +520,30 @@ async function detectAnomalies(
     }
     records = await applyBlastRadii(records, config, dependencies);
     logger.info(`Anomaly query ${anomalyQuery.type} returned ${records.length} records`);
-    if (records.length === 0) continue;
-
-    const batch: AnomalyBatch = {
-      nodes: buildAnomalyNodes(records, runId, observedAt),
-      observedAt,
-    };
-    const result = await dependencies.writeAnomalies(batch);
-    written += result.written;
+    await writeNodes(records);
   }
+
+  // Stored-baseline deviations: the recent week's secret reads measured
+  // against each principal's own stored history, refreshed first so the
+  // comparison uses the latest. The AccessDenied detector keeps its own
+  // per-day comparison; this profile is what scores secret reads.
+  const recentReads = await runRecentSecretReads(config, dependencies);
+  const readPrincipals = [...new Set(recentReads.map((row) => row.principalArn))];
+  const baselines = await refreshBaselines(days, config, dependencies, readPrincipals);
+  const deviations = await applyBlastRadii(
+    secretReadAnomalies(recentReads, baselines),
+    config,
+    dependencies
+  );
+  logger.info(`Stored-baseline secret-read deviations: ${deviations.length}`);
+  await writeNodes(deviations);
 
   // The model-invocation input is optional and runs only when the deploy
   // module wired the Glue table over the operator's Bedrock invocation logs.
   if (config.modelInvocationLogsTable) {
     const records = await detectInvocationAnomalies(config, dependencies, observedAt);
     logger.info(`Anomaly query AI_INVOCATION_BASELINES returned ${records.length} records`);
-    if (records.length > 0) {
-      const result = await dependencies.writeAnomalies({
-        nodes: buildAnomalyNodes(records, runId, observedAt),
-        observedAt,
-      });
-      written += result.written;
-    }
+    await writeNodes(records);
   } else {
     logger.info('MODEL_INVOCATION_LOGS_TABLE is unset; skipping the model-invocation input');
   }
@@ -501,18 +562,11 @@ async function detectInvocationAnomalies(
   dependencies: AnalyzerDependencies,
   observedAt: string
 ): Promise<AnomalyRecord[]> {
-  const executionId = await executeAthenaQuery(
+  const rows = await runAthenaRows(
     buildInvocationVolumeQuery(config.athenaDatabase, config.modelInvocationLogsTable),
     config,
-    dependencies.athenaClient
+    dependencies
   );
-  await waitForQueryCompletion(
-    executionId,
-    dependencies.athenaClient,
-    dependencies.sleep,
-    dependencies.signal
-  );
-  const rows = await fetchRawRows(executionId, dependencies.athenaClient);
   const records = detectInvocationSpikes(
     rows.map((row, index) => parseInvocationCountRow(row.Data || [], index + 2)),
     new Date(observedAt)

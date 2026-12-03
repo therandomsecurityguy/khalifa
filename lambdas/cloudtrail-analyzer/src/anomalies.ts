@@ -36,12 +36,26 @@ export interface AnomalyRecord {
   /** How many baseline standard deviations above the mean the spike is. */
   deviation?: number;
   /**
-   * Deviation-bearing records (ACCESS_DENIED_SPIKE, AI_INVOCATION_*): the
-   * principal's CIEM blast radius read from the graph. 'unknown' when the
-   * graph could not be read — a documented middle weight, never 'none'.
+   * Stored-baseline deviations (SECRET_READ_NEW_SOURCE_IP with an established
+   * profile): 0..1, the measured deviation. The scoring anchors live in
+   * baselines.ts.
+   */
+  deviationScore?: number;
+  deviationMethod?: 'baseline' | 'threshold';
+  /** Active days in the stored baseline the deviation was measured against. */
+  baselineSampleDays?: number;
+  /** The activity fell in an hour with no baseline activity. */
+  offHours?: boolean;
+  /** The service was never used during the baseline window. */
+  newService?: boolean;
+  /**
+   * Deviation-bearing records (ACCESS_DENIED_SPIKE, AI_INVOCATION_*,
+   * SECRET_READ_NEW_SOURCE_IP): the principal's CIEM blast radius read from
+   * the graph. 'unknown' when the graph could not be read — a documented
+   * middle weight, never 'none'.
    */
   principalBlastRadius?: BlastRadius;
-  /** deviation × BLAST_RADIUS_WEIGHTS[principalBlastRadius]: the joint ranking factor. */
+  /** deviationScore or deviation × BLAST_RADIUS_WEIGHTS[principalBlastRadius]: the joint ranking factor. */
   deviationFactor?: number;
   /**
    * The behaviour that made the record new, for the query types that carry it
@@ -105,6 +119,20 @@ export function assertAnomalyQueryDays(days: number): number {
     throw new Error(`Anomaly query days must be an integer between 1 and ${MAX_QUERY_DAYS}`);
   }
   return days;
+}
+
+// The baseline side of a window: partitions up to, but excluding, the recent
+// margin, so the baseline and the evaluated window never read the same day.
+export function partitionRange(startDaysAgo: number, endDaysAgo: number): string {
+  const start = assertAnomalyQueryDays(startDaysAgo);
+  const end = assertAnomalyQueryDays(endDaysAgo);
+  if (end >= start) {
+    throw new Error('Baseline range end must be closer to now than its start');
+  }
+  return (
+    `log_date >= date_format(current_date - interval '${start}' day, '%Y/%m/%d')` +
+    ` AND log_date < date_format(current_date - interval '${end}' day, '%Y/%m/%d')`
+  );
 }
 
 const CANARY_PRINCIPAL_PATTERN = /^arn:aws(?:-us-gov|-cn)?:iam::\d{12}:user\/[A-Za-z0-9+=,.@_/-]+$/;
@@ -191,54 +219,6 @@ export function buildAnomalyQueries(
       AND sourceipaddress IS NOT NULL
       AND eventsource NOT IN (${EXCLUDED_EVENT_SOURCES})
     GROUP BY useridentity.arn, sourceipaddress
-  `,
-    },
-    {
-      type: 'SECRET_READ_NEW_SOURCE_IP',
-      // Baseline deviation, not a principal-age proxy: the baseline is the
-      // DISTINCT source IPs this principal used in the
-      // SECRET_READ_BASELINE_MARGIN_DAYS before the evaluation window, and a
-      // secret read from an IP absent from that set is a new source. An IP
-      // dormant for the whole baseline window and used again counts as new.
-      sql: `
-    WITH baseline_ips AS (
-      SELECT DISTINCT
-        useridentity.arn AS principal_arn,
-        sourceipaddress AS source_ip
-      FROM ${database}.cloudtrail_logs
-      WHERE ${partitionWindow(SECRET_READ_NEW_IP_WINDOW_DAYS + SECRET_READ_BASELINE_MARGIN_DAYS)}
-        AND from_iso8601_timestamp(eventtime) >= current_timestamp - interval '${SECRET_READ_NEW_IP_WINDOW_DAYS + SECRET_READ_BASELINE_MARGIN_DAYS}' day
-        AND from_iso8601_timestamp(eventtime) < current_timestamp - interval '${SECRET_READ_NEW_IP_WINDOW_DAYS}' day
-        AND useridentity.arn IS NOT NULL
-        AND useridentity.arn != ''
-        AND sourceipaddress IS NOT NULL
-    )
-    SELECT
-      reads.principal_arn,
-      reads.source_ip,
-      reads.event_count,
-      from_iso8601_timestamp(reads.first_seen) AS first_seen,
-      from_iso8601_timestamp(reads.last_seen) AS last_seen
-    FROM (
-      SELECT
-        useridentity.arn AS principal_arn,
-        sourceipaddress AS source_ip,
-        COUNT(*) AS event_count,
-        MIN(eventtime) AS first_seen,
-        MAX(eventtime) AS last_seen
-      FROM ${database}.cloudtrail_logs
-      WHERE ${partitionWindow(SECRET_READ_NEW_IP_WINDOW_DAYS)}
-        AND from_iso8601_timestamp(eventtime) >= current_timestamp - interval '${SECRET_READ_NEW_IP_WINDOW_DAYS}' day
-        AND eventname IN ('GetSecretValue', 'BatchGetSecretValue')
-        AND useridentity.arn IS NOT NULL
-        AND useridentity.arn != ''
-        AND sourceipaddress IS NOT NULL
-      GROUP BY useridentity.arn, sourceipaddress
-    ) reads
-    LEFT JOIN baseline_ips
-      ON reads.principal_arn = baseline_ips.principal_arn
-      AND reads.source_ip = baseline_ips.source_ip
-    WHERE baseline_ips.principal_arn IS NULL
   `,
     },
     {
@@ -505,6 +485,15 @@ export function buildAnomalyNodes(
         ...(record.baselineDays !== undefined ? { baseline_days: record.baselineDays } : {}),
         ...(record.basis !== undefined ? { basis: record.basis } : {}),
         ...(record.deviation !== undefined ? { deviation: record.deviation } : {}),
+        ...(record.deviationScore !== undefined ? { deviation_score: record.deviationScore } : {}),
+        ...(record.deviationMethod !== undefined
+          ? { deviation_method: record.deviationMethod }
+          : {}),
+        ...(record.baselineSampleDays !== undefined
+          ? { baseline_sample_days: record.baselineSampleDays }
+          : {}),
+        ...(record.offHours ? { off_hours: true } : {}),
+        ...(record.newService ? { new_service: true } : {}),
         ...(record.principalBlastRadius !== undefined
           ? { principal_blast_radius: record.principalBlastRadius }
           : {}),
