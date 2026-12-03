@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Analyzer blast-radius weighting
+
+### Added
+
+- **Joint-scored CloudTrail deviations** (gap-plan slice 4a): the analyzer reads each deviation-bearing principal's CIEM blast radius from the graph the policy evaluator keeps current — `admin`/`escalates` (weight 1), `unknown` (0.75), `none` (0.5) — and stamps `principal_blast_radius` and `deviation_factor` (deviation × weight) on the ACCESS_DENIED_SPIKE and AI_INVOCATION_* anomaly vertices, so a deviating principal that is admin, or can escalate to one, ranks above one that is not. The read is fail-soft: an unreadable graph or a principal missing from it leaves the radius `unknown` (the documented middle weight), never a silent `none` that would flatten the ranking; the SigV4 connection closes when the run ends so the one-shot EKS CronJob pod exits. The reader is injectable so tests never touch Neptune. IAM: the analyzer role gains read-only `neptune-db:ReadDataViaQuery`/`GetEngineStatus` on the cluster, pinned by the data-plane Terraform test.
+
 ## [Unreleased] - Data-security UI
 
 ### Added

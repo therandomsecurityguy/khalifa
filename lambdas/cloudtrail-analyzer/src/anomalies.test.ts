@@ -372,6 +372,47 @@ describe('buildAnomalyNodes', () => {
     expect(again.id).toBe(first.id);
     expect(other.id).not.toBe(first.id);
   });
+  it('carries the joint blast-radius fields only on deviation-bearing records', () => {
+    const [weighted] = buildAnomalyNodes(
+      [
+        {
+          type: 'ACCESS_DENIED_SPIKE',
+          principalArn: 'arn:aws:sts::111122223333:assumed-role/Deployer/session-1',
+          sourceIp: '198.51.100.7',
+          eventCount: 100,
+          firstSeen: '2026-09-09T01:00:00Z',
+          lastSeen: '2026-09-09T02:00:00Z',
+          deviation: 7,
+          principalBlastRadius: 'admin',
+          deviationFactor: 7,
+        },
+      ],
+      'run-1',
+      observedAt
+    );
+    expect(weighted.properties).toMatchObject({
+      deviation: 7,
+      principal_blast_radius: 'admin',
+      deviation_factor: 7,
+    });
+
+    const [unweighted] = buildAnomalyNodes(
+      [
+        {
+          type: 'ROOT_USAGE',
+          principalArn: 'arn:aws:iam::111122223333:root',
+          sourceIp: '203.0.113.50',
+          eventCount: 1,
+          firstSeen: '2026-09-09T10:00:00Z',
+          lastSeen: '2026-09-10T10:00:00Z',
+        },
+      ],
+      'run-1',
+      observedAt
+    );
+    expect(unweighted.properties).not.toHaveProperty('principal_blast_radius');
+    expect(unweighted.properties).not.toHaveProperty('deviation_factor');
+  });
 });
 
 describe('reconcileAnomalies', () => {

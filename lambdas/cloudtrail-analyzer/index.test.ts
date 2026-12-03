@@ -59,6 +59,62 @@ function dependencies(athenaSend: jest.Mock, dynamoSend: jest.Mock, sleep = jest
   };
 }
 
+// A denied-spike scenario fit for joint scoring: a noisy thirty-day baseline
+// (alternating 40/20) with one 100-count evaluation day. Its deviation is
+// (100 - 30) / 10 = 7, so the blast-radius weight is observable exactly.
+function deniedSpikeScenario() {
+  const principal = 'arn:aws:sts::111122223333:assumed-role/Deployer/session-1';
+  const day = (offset: number) =>
+    new Date(Date.parse('2026-09-10T00:00:00Z') + offset * 86_400_000).toISOString().slice(0, 10);
+  const deniedRow = (dayText: string, count: number) => ({
+    Data: [
+      principal,
+      '198.51.100.7',
+      dayText,
+      String(count),
+      `${dayText}T01:00:00Z`,
+      `${dayText}T02:00:00Z`,
+    ].map((VarCharValue) => ({ VarCharValue })),
+  });
+  const header = {
+    Data: ['principal_arn', 'source_ip', 'day', 'event_count', 'first_seen', 'last_seen'].map(
+      (VarCharValue) => ({ VarCharValue })
+    ),
+  };
+  const emptyAnomalyPage = {
+    ResultSet: {
+      Rows: [
+        ['principal_arn', 'source_ip', 'event_count', 'first_seen', 'last_seen'].map(
+          (VarCharValue) => ({ VarCharValue })
+        ),
+      ],
+    },
+  };
+  return {
+    principal,
+    pages: [
+      { ResultSet: { Rows: [header, row(0)] } },
+      emptyAnomalyPage,
+      emptyAnomalyPage,
+      emptyAnomalyPage,
+      emptyAnomalyPage,
+      emptyAnomalyPage,
+      {
+        ResultSet: {
+          Rows: [
+            header,
+            ...Array.from({ length: 30 }, (_, index) => {
+              const offset = -36 + index;
+              return deniedRow(day(offset), offset % 2 === 0 ? 40 : 20);
+            }),
+            deniedRow(day(-3), 100),
+          ],
+        },
+      },
+    ],
+  };
+}
+
 describe('CloudTrail analyzer', () => {
   it('validates query inputs before calling AWS', async () => {
     expect(normalizeAthenaResultsLocation(' s3://results/prefix ')).toBe('s3://results/prefix/');
@@ -324,6 +380,76 @@ describe('CloudTrail analyzer', () => {
       ([command]) => command instanceof StartQueryExecutionCommand
     );
     expect(startedQueries).toHaveLength(7);
+  });
+
+  it('joint-scores deviation records with the principal blast radius', async () => {
+    const { principal, pages } = deniedSpikeScenario();
+    const athenaSend = athena(pages);
+    const writeAnomalies = jest.fn(async (batch: { nodes: unknown[] }) => ({
+      written: batch.nodes.length,
+    }));
+    const fetchBlastRadii = jest.fn(async () => new Map([[principal, 'admin' as const]]));
+
+    const result = await analyzeCloudTrail(
+      {},
+      {
+        ...dependencies(athenaSend, jest.fn().mockResolvedValue({})),
+        writeAnomalies,
+        fetchBlastRadii,
+      },
+      { ...environment, GRAPH_WRITER_FUNCTION_NAME: 'graph-writer-fn' }
+    );
+
+    expect(result.anomalies).toBe(1);
+    expect(fetchBlastRadii).toHaveBeenCalledWith([principal]);
+
+    const nodeBatches = writeAnomalies.mock.calls
+      .map((call) => call[0])
+      .filter((batch) => batch.nodes.length > 0);
+    expect(nodeBatches).toHaveLength(1);
+    expect(nodeBatches[0].nodes[0]).toMatchObject({
+      properties: {
+        anomaly_type: 'ACCESS_DENIED_SPIKE',
+        deviation: 7,
+        principal_blast_radius: 'admin',
+        deviation_factor: 7,
+      },
+    });
+  });
+
+  it('ranks deviations as unknown when the graph read fails', async () => {
+    const { principal, pages } = deniedSpikeScenario();
+    const athenaSend = athena(pages);
+    const writeAnomalies = jest.fn(async (batch: { nodes: unknown[] }) => ({
+      written: batch.nodes.length,
+    }));
+    const fetchBlastRadii = jest.fn(async () => {
+      throw new Error('graph unavailable');
+    });
+
+    const result = await analyzeCloudTrail(
+      {},
+      {
+        ...dependencies(athenaSend, jest.fn().mockResolvedValue({})),
+        writeAnomalies,
+        fetchBlastRadii,
+      },
+      { ...environment, GRAPH_WRITER_FUNCTION_NAME: 'graph-writer-fn' }
+    );
+
+    expect(result.anomalies).toBe(1);
+    expect(fetchBlastRadii).toHaveBeenCalledWith([principal]);
+
+    const nodeBatches = writeAnomalies.mock.calls
+      .map((call) => call[0])
+      .filter((batch) => batch.nodes.length > 0);
+    expect(nodeBatches).toHaveLength(1);
+    expect(nodeBatches[0].nodes[0]).toMatchObject({
+      properties: {
+        principal_blast_radius: 'unknown',
+        deviation_factor: 5.25,
+      },
+    });
   });
 
   it('detects canary credential usage when canary principals are configured', async () => {
