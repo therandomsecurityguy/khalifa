@@ -129,6 +129,15 @@ describe('parsePublishableResponse', () => {
     });
   });
 
+  it('accepts EXCEPTION', () => {
+    const parsed = parsePublishableResponse({
+      status: 'OK',
+      generatedAt: '2026-10-16T00:00:00.000Z',
+      requirements: [{ requirement: '2.1', title: 't', section: 's', status: 'EXCEPTION' }],
+    });
+    expect(parsed.requirements[0].status).toBe('EXCEPTION');
+  });
+
   it('rejects malformed payloads', () => {
     expect(() => parsePublishableResponse(null)).toThrow('non-object');
     expect(() => parsePublishableResponse({ status: 'UNKNOWN', requirements: [] })).toThrow(

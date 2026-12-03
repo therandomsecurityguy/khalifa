@@ -1,4 +1,5 @@
-export type PublishableStatus = 'PASS' | 'FAIL';
+/** EXCEPTION: passes except for findings under an accepted, unexpired exception. */
+export type PublishableStatus = 'PASS' | 'FAIL' | 'EXCEPTION';
 
 export interface PublishableRequirement {
   requirement: string;

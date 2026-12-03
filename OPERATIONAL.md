@@ -476,6 +476,29 @@ account/Region fails, otherwise PASSED) has held for
 `reconciliation.publishAllowlist`, as `{requirement, title, section, status}`.
 No accounts, Regions, counts, evidence, or disagreements.
 
+An accepted exception changes only what is published: when every failing
+finding of a requirement is covered by a configured `reconciliation.exceptions`
+entry, the requirement publishes as `EXCEPTION` (the page shows it as partial,
+with a "documented and time-limited exception" note) instead of failing; any
+failure the exceptions do not cover still publishes FAIL. Each exception names
+a Security Hub control id, the finding's resource id exactly, a reason, an
+owner, an approver, and dates (`approvedOn` / `expiresOn`, at most 365 days
+apart). An invalid entry stops reconciliation entirely, so nothing is published
+from a bad list. Khalifa compared the finding with Security Hub before the
+exception and still records it as a disagreement-free failure.
+
+Every run also detects regressions — failing findings that were not failing in
+the previous record (a newly onboarded account is never flooded with them) —
+and requirements that went from PASS/EXCEPTION to FAIL, in which case an
+expired exception is the stated reason. When `ISSUES_TOPIC_ARN` is configured,
+the compliance job publishes one message per run with the regressions
+(`kind=cis-regression`) to that topic; a `STALE` record carries the previous
+failing set forward so an outage never forgets what was failing. The internal
+status view is `GET /compliance/reconciliation/status` (staff only, Viewer+):
+it lists every requirement's published state and blockers, every exception's
+state (`ACTIVE` / `EXPIRING_SOON` / `EXPIRED` / `UNUSED`), and the run's
+regressions.
+
 Mapped frameworks (SOC 2, ISO 27001, PCI DSS, NIST SP 800-53, NIST CSF 2.0,
 ISO 27017, ISO 27018, ISO 42001, NIST AI RMF) publish through the same
 endpoint: a

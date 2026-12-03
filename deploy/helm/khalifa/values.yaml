@@ -326,6 +326,19 @@ reconciliation:
   minAgreementDays: 5
   # CIS requirements that may ever be published. Empty: none.
   publishAllowlist: []
+  # Accepted CIS exceptions: a Security Hub control failing on one resource on
+  # purpose. A matching failure publishes as an exception (shown as partial)
+  # instead of failing, until expiresOn (at most 365 days after approvedOn).
+  # Any invalid entry stops reconciliation, so nothing is published.
+  #   - id: EXC-1
+  #     control: RDS.2                    # Security Hub control id
+  #     resource: arn:aws:rds:...:db:...  # the finding's resource, exactly
+  #     reason: Read by the website cluster from outside the VPC
+  #     owner: data-platform
+  #     approvedBy: security
+  #     approvedOn: '2026-11-30'
+  #     expiresOn: '2027-05-30'
+  exceptions: []
   # Client ID (not the secret) of the Cloudflare Access service token the
   # trust-center sync uses; the only caller of /compliance/reconciliation/publishable.
   # Empty: the endpoint accepts no one.

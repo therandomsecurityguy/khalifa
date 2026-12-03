@@ -8,6 +8,13 @@ import {
   SECURITY_HUB_CIS_V3_REQUIREMENT,
   controlsByRequirement,
 } from './securityhub-cis-v3';
+import {
+  ExceptionIndex,
+  parseExceptions,
+  type ComplianceException,
+  type ExceptionStatus,
+} from './cis-exceptions';
+import { detectRegressions, type Regression, type RegressionNotifier } from './cis-regressions';
 
 /**
  * Khalifa vs Security Hub CIS v3.0.0 reconciliation.
@@ -23,6 +30,11 @@ import {
  * Security Hub has no NOT_AVAILABLE/WARNING result for it, and that status has
  * held for minAgreementDays. Disagreements with Khalifa are recorded for triage
  * and do not block. Anything unreadable fails closed.
+ *
+ * A failing finding covered by an accepted exception (cis-exceptions.ts) counts
+ * as excepted, not failed, for what is published: a requirement whose only
+ * failures are excepted publishes as EXCEPTION. Findings that start failing are
+ * recorded as regressions (cis-regressions.ts).
  */
 
 export const RECONCILIATION_FRAMEWORK = 'CIS_RECONCILIATION';
@@ -50,8 +62,9 @@ const OUTCOMES: Outcome[] = [
 
 // NOT_EVALUATED: PASSED only because AWS Config evaluated nothing
 // (CONFIG_EVALUATIONS_EMPTY): no resources of the type, or a rule that never
-// ran. Not a result either way.
-type ShStatus = 'PASSED' | 'FAILED' | 'NO_DATA' | 'NOT_EVALUATED';
+// ran. Not a result either way. EXCEPTED: FAILED, covered by an active
+// accepted exception; only in the published view, never in the comparison.
+type ShStatus = 'PASSED' | 'FAILED' | 'NO_DATA' | 'NOT_EVALUATED' | 'EXCEPTED';
 
 export interface ShControlFinding {
   controlId: string;
@@ -61,6 +74,8 @@ export interface ShControlFinding {
   status: string;
   /** False when Security Hub's reason is CONFIG_EVALUATIONS_EMPTY. */
   evaluated?: boolean;
+  /** The finding's first resource id (usually an ARN). */
+  resourceId?: string;
 }
 
 export const CONFIG_EVALUATIONS_EMPTY = 'CONFIG_EVALUATIONS_EMPTY';
@@ -71,6 +86,16 @@ export interface Disagreement {
   khalifa: 'PASS' | 'FAIL';
   securityHub: 'PASSED' | 'FAILED';
 }
+
+/** Where a requirement fails, per account, after exceptions. */
+export interface FailingAccount {
+  accountId: string;
+  regions: string[];
+  /** Failing Security Hub findings; 0 where only a Khalifa FAIL filled the gap. */
+  findings: number;
+}
+
+export type PublishedStatus = 'PASS' | 'FAIL' | 'EXCEPTION';
 
 export interface RequirementReconciliation {
   requirement: string;
@@ -85,6 +110,12 @@ export interface RequirementReconciliation {
   agreementDays: number;
   /** Security Hub's result across every account/region: what gets published. */
   securityHubStatus: 'PASSED' | 'FAILED' | null;
+  /** What is published: EXCEPTION when PASSED only thanks to exceptions. */
+  publishedStatus?: PublishedStatus | null;
+  /** Active exceptions that matched a failing finding of this requirement. */
+  exceptionIds?: string[];
+  /** Accounts and regions where it fails, after exceptions. */
+  failing?: FailingAccount[];
   /** Account/regions where Security Hub has NOT_AVAILABLE or WARNING. */
   securityHubNoData: number;
   /** Account/regions whose only Security Hub result evaluated nothing. */
@@ -111,16 +142,36 @@ export interface ReconciliationRecord {
   minAgreementDays: number;
   securityHubFindingsRead: number;
   requirements: RequirementReconciliation[];
+  /** Every configured exception and its state this run. */
+  exceptions?: ExceptionStatus[];
+  /** Hashes of the failing findings (cis-regressions.ts); a STALE record carries them. */
+  failingFindingKeys?: string[];
+  /** Accounts with any CIS finding; a STALE record carries them. */
+  securityHubAccounts?: string[];
+  /** generatedAt of the record regressions were compared with, or null. */
+  regressionBaseline?: string | null;
+  regressionCount?: number;
+  /** At most MAX_REGRESSIONS_RECORDED. */
+  regressions?: Regression[];
+  /** Requirements published as PASS or EXCEPTION last run and FAIL now. */
+  newlyFailing?: string[];
 }
 
 export interface ReconciliationConfig {
   minAgreementDays: number;
   allowlist: ReadonlySet<string>;
+  exceptions?: readonly ComplianceException[];
 }
 
-// FAILED wins, then missing data, then a real PASSED; NOT_EVALUATED stands only
-// when nothing else was reported for the key.
-const RANK: Record<ShStatus, number> = { FAILED: 3, NO_DATA: 2, PASSED: 1, NOT_EVALUATED: 0 };
+// FAILED wins, then missing data, then an excepted failure, then a real PASSED;
+// NOT_EVALUATED stands only when nothing else was reported for the key.
+const RANK: Record<ShStatus, number> = {
+  FAILED: 4,
+  NO_DATA: 3,
+  EXCEPTED: 2,
+  PASSED: 1,
+  NOT_EVALUATED: 0,
+};
 function combine(a: ShStatus | undefined, b: ShStatus): ShStatus {
   return a && RANK[a] >= RANK[b] ? a : b;
 }
@@ -131,8 +182,14 @@ function shStatus(finding: ShControlFinding): ShStatus {
   return 'NO_DATA';
 }
 
-/** Security Hub results per requirement, keyed by account and by "account region". */
-export function aggregateSecurityHub(findings: ShControlFinding[]): {
+/**
+ * Security Hub results per requirement, keyed by account and by "account
+ * region". `status` overrides a finding's status (to apply exceptions).
+ */
+export function aggregateSecurityHub(
+  findings: ShControlFinding[],
+  status: (finding: ShControlFinding) => ShStatus = shStatus
+): {
   byAccount: Map<string, Map<string, ShStatus>>;
   byAccountRegion: Map<string, Map<string, ShStatus>>;
 } {
@@ -141,13 +198,13 @@ export function aggregateSecurityHub(findings: ShControlFinding[]): {
   for (const f of findings) {
     const requirement = SECURITY_HUB_CIS_V3_REQUIREMENT[f.controlId];
     if (!requirement) continue;
-    const status = shStatus(f);
+    const findingStatus = status(f);
     const account = byAccount.get(requirement) ?? new Map<string, ShStatus>();
-    account.set(f.accountId, combine(account.get(f.accountId), status));
+    account.set(f.accountId, combine(account.get(f.accountId), findingStatus));
     byAccount.set(requirement, account);
     const regional = byAccountRegion.get(requirement) ?? new Map<string, ShStatus>();
     const key = `${f.accountId} ${f.region}`;
-    regional.set(key, combine(regional.get(key), status));
+    regional.set(key, combine(regional.get(key), findingStatus));
     byAccountRegion.set(requirement, regional);
   }
   return { byAccount, byAccountRegion };
@@ -228,7 +285,8 @@ function compareOne(
   const keys = new Set([...khalifa.results.keys(), ...shByKey.keys()]);
   for (const key of [...keys].sort()) {
     const k = khalifa.results.get(key);
-    const s = shByKey.get(key);
+    // Never EXCEPTED: the comparison reads Security Hub's own statuses.
+    const s = shByKey.get(key) as Exclude<ShStatus, 'EXCEPTED'> | undefined;
     if (!k) {
       counts.KHALIFA_NO_RESULT++;
     } else if (!s || s === 'NO_DATA' || s === 'NOT_EVALUATED') {
@@ -265,34 +323,76 @@ export const AGREEMENT_EPOCH = '2026-10-19T23:30:07.935Z';
 // Security Hub's result for one requirement over every account/region it
 // reports. Where Security Hub evaluated nothing, a Khalifa FAIL for the same
 // account/region counts as FAILED; a Khalifa PASS counts for nothing, so Khalifa
-// alone never makes a requirement pass.
+// alone never makes a requirement pass. An excepted failure counts as a pass.
 function securityHubView(
   byAccountRegion: Map<string, ShStatus>,
   khalifaFails: (accountRegion: string) => boolean
-): { status: 'PASSED' | 'FAILED' | null; noData: number; notEvaluated: number; filled: number } {
+): {
+  status: 'PASSED' | 'FAILED' | null;
+  noData: number;
+  notEvaluated: number;
+  filled: number;
+  failingKeys: string[];
+} {
   const statuses: ShStatus[] = [];
+  const failingKeys: string[] = [];
   let notEvaluated = 0;
   let filled = 0;
   for (const [key, value] of byAccountRegion) {
     if (value !== 'NOT_EVALUATED') {
       statuses.push(value);
+      if (value === 'FAILED') failingKeys.push(key);
       continue;
     }
     notEvaluated++;
     if (khalifaFails(key)) {
       filled++;
       statuses.push('FAILED');
+      failingKeys.push(key);
     }
   }
   const counts = {
     noData: statuses.filter((v) => v === 'NO_DATA').length,
     notEvaluated,
     filled,
+    failingKeys,
   };
   if (statuses.includes('FAILED')) return { status: 'FAILED', ...counts };
-  if (statuses.includes('PASSED')) return { status: 'PASSED', ...counts };
+  if (statuses.includes('PASSED') || statuses.includes('EXCEPTED')) {
+    return { status: 'PASSED', ...counts };
+  }
   return { status: null, ...counts };
 }
+
+function failingAccounts(
+  accountRegions: string[],
+  findingsByAccountRegion: Map<string, number> | undefined
+): FailingAccount[] {
+  const byAccount = new Map<string, FailingAccount>();
+  for (const key of accountRegions) {
+    const [accountId, region] = key.split(' ');
+    const entry = byAccount.get(accountId) ?? { accountId, regions: [], findings: 0 };
+    entry.regions.push(region);
+    entry.findings += findingsByAccountRegion?.get(key) ?? 0;
+    byAccount.set(accountId, entry);
+  }
+  return [...byAccount.values()]
+    .map((e) => ({ ...e, regions: e.regions.sort() }))
+    .sort((a, b) => a.accountId.localeCompare(b.accountId));
+}
+
+function toPublished(
+  status: 'PASSED' | 'FAILED' | null | undefined,
+  excepted: boolean
+): PublishedStatus | null {
+  if (status === 'FAILED') return 'FAIL';
+  if (status === 'PASSED') return excepted ? 'EXCEPTION' : 'PASS';
+  return null;
+}
+
+// Records from before exceptions have no publishedStatus.
+const previousPublished = (r: RequirementReconciliation | undefined) =>
+  r ? (r.publishedStatus ?? toPublished(r.securityHubStatus, false)) : null;
 
 /**
  * Pure reconciliation. `previous` carries each requirement's agreement start
@@ -306,7 +406,32 @@ export function reconcile(
   config: ReconciliationConfig,
   now: Date
 ): ReconciliationRecord {
+  // The comparison with Khalifa uses Security Hub's own statuses; what is
+  // published applies the exceptions.
   const sh = aggregateSecurityHub(findings);
+  const exceptions = new ExceptionIndex(config.exceptions ?? [], now);
+  const effective = new Map<ShControlFinding, ShStatus>();
+  const exceptionIds = new Map<string, Set<string>>();
+  const failedFindings = new Map<string, Map<string, number>>();
+  for (const f of findings) {
+    const requirement = SECURITY_HUB_CIS_V3_REQUIREMENT[f.controlId];
+    if (!requirement) continue;
+    let status = shStatus(f);
+    if (status === 'FAILED') {
+      const exception = exceptions.match(f.controlId, f.resourceId);
+      if (exception) {
+        status = 'EXCEPTED';
+        const ids = exceptionIds.get(requirement) ?? new Set<string>();
+        exceptionIds.set(requirement, ids.add(exception.id));
+      } else {
+        const counts = failedFindings.get(requirement) ?? new Map<string, number>();
+        const key = `${f.accountId} ${f.region}`;
+        failedFindings.set(requirement, counts.set(key, (counts.get(key) ?? 0) + 1));
+      }
+    }
+    effective.set(f, status);
+  }
+  const published = aggregateSecurityHub(findings, (f) => effective.get(f)!);
   const byId = new Map(report.controls.map((c) => [c.control.id, c]));
   const continuous =
     previous?.status === 'OK' &&
@@ -333,15 +458,18 @@ export function reconcile(
     const agreementDays = days(agreeingSince, now);
 
     const shView = securityHubView(
-      sh.byAccountRegion.get(requirement) ?? new Map(),
+      published.byAccountRegion.get(requirement) ?? new Map(),
       (key) =>
         (khalifa.scope === 'account'
           ? khalifa.results.get(key.split(' ')[0])
           : khalifa.results.get(key)) === 'FAIL'
     );
+    const excepted = [...(exceptionIds.get(requirement) ?? [])].sort();
+    const publishedStatus = toPublished(shView.status, excepted.length > 0);
     const stable = shView.status !== null && shView.noData === 0;
-    // A change of status, or any missing Security Hub data, restarts the count.
-    const kept = before?.securityHubStatus === shView.status ? before.stableSince : null;
+    // A change of published status, or any missing Security Hub data, restarts
+    // the count.
+    const kept = previousPublished(before) === publishedStatus ? before?.stableSince : null;
     const stableSince = stable ? (kept ?? now.toISOString()) : null;
     const stableDays = days(stableSince, now);
     const allowlisted = config.allowlist.has(requirement);
@@ -360,6 +488,9 @@ export function reconcile(
       agreeingSince,
       agreementDays,
       securityHubStatus: shView.status,
+      publishedStatus,
+      exceptionIds: excepted,
+      failing: failingAccounts(shView.failingKeys, failedFindings.get(requirement)),
       securityHubNoData: shView.noData,
       securityHubNotEvaluated: shView.notEvaluated,
       khalifaFailuresFilled: shView.filled,
@@ -370,6 +501,15 @@ export function reconcile(
       blockedBy,
     });
   }
+  const lastRun = new Map(
+    (previous?.status === 'OK' ? previous.requirements : []).map((r) => [r.requirement, r])
+  );
+  const newlyFailing = requirements
+    .filter((r) => {
+      const was = previousPublished(lastRun.get(r.requirement));
+      return r.publishedStatus === 'FAIL' && (was === 'PASS' || was === 'EXCEPTION');
+    })
+    .map((r) => r.requirement);
   return {
     framework: RECONCILIATION_FRAMEWORK,
     generatedAt: now.toISOString(),
@@ -378,17 +518,30 @@ export function reconcile(
     minAgreementDays: config.minAgreementDays,
     securityHubFindingsRead: findings.length,
     requirements,
+    exceptions: exceptions.statuses(),
+    ...detectRegressions(findings, (f) => effective.get(f) ?? shStatus(f), previous, exceptions),
+    newlyFailing,
   };
 }
 
-/** A record that publishes nothing and resets every agreement. */
+/**
+ * A record that publishes nothing and resets every agreement. It carries the
+ * previous failing set forward so regressions are still found after the gap.
+ */
 export function staleRecord(
   error: string,
   report: ComplianceReport | null,
   config: ReconciliationConfig,
-  now: Date
+  now: Date,
+  previous: ReconciliationRecord | null = null
 ): ReconciliationRecord {
   return {
+    ...(Array.isArray(previous?.failingFindingKeys)
+      ? {
+          failingFindingKeys: previous.failingFindingKeys,
+          securityHubAccounts: previous.securityHubAccounts ?? [],
+        }
+      : {}),
     framework: RECONCILIATION_FRAMEWORK,
     generatedAt: now.toISOString(),
     status: 'STALE',
@@ -431,6 +584,7 @@ export async function readSecurityHubCisFindings(
         evaluated: !(f.Compliance.StatusReasons ?? []).some(
           (r) => r.ReasonCode === CONFIG_EVALUATIONS_EMPTY
         ),
+        ...(f.Resources?.[0]?.Id ? { resourceId: f.Resources[0].Id } : {}),
       });
     }
     nextToken = response.NextToken;
@@ -484,6 +638,8 @@ export interface ReconciliationDependencies {
   readFindings: () => Promise<ShControlFinding[]>;
   store: ReconciliationStore;
   now?: () => Date;
+  /** Told about the saved record; a failure is logged, never thrown. */
+  notify?: RegressionNotifier;
 }
 
 /**
@@ -497,19 +653,39 @@ export async function runReconciliation(
 ): Promise<ReconciliationRecord> {
   const now = (deps.now ?? (() => new Date()))();
   let record: ReconciliationRecord;
+  let previous: ReconciliationRecord | null = null;
   try {
     if (!report) throw new Error('No CIS_AWS_FOUNDATIONS report from this run');
-    const [findings, previous] = await Promise.all([deps.readFindings(), deps.store.getLatest()]);
-    record = reconcile(report, findings, previous, config, now);
+    const findingsRead = deps.readFindings();
+    // Handled below; this only stops a rejection going unhandled if getLatest throws first.
+    findingsRead.catch(() => undefined);
+    // Read separately so a Security Hub failure still carries the failing set.
+    previous = await deps.store.getLatest();
+    record = reconcile(report, await findingsRead, previous, config, now);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error('CIS reconciliation failed; recording STALE', { error: message });
-    record = staleRecord(message, report, config, now);
+    record = staleRecord(message, report, config, now, previous);
   }
   try {
     await deps.store.save(record);
   } catch (error) {
     console.error('CIS reconciliation record could not be saved', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    // Unsaved, the next run compares with the same baseline and finds them again.
+    return record;
+  }
+  if (record.regressionCount || record.newlyFailing?.length) {
+    console.warn('CIS regressions', {
+      regressionCount: record.regressionCount ?? 0,
+      newlyFailing: record.newlyFailing ?? [],
+    });
+  }
+  try {
+    await deps.notify?.(record);
+  } catch (error) {
+    console.error('CIS regression notification failed', {
       error: error instanceof Error ? error.message : String(error),
     });
   }
@@ -544,6 +720,7 @@ export function reconciliationSettingsFromEnv(
         .map((s) => s.trim())
         .filter(Boolean)
     ),
+    exceptions: parseExceptions(env.RECONCILIATION_EXCEPTIONS),
   };
 }
 

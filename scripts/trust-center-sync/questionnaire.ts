@@ -2,14 +2,18 @@ import { CIS_NAME, FRAMEWORK_NAMES, assertSanitizedValue } from './map';
 import { MAPPED_PUBLISHED_FRAMEWORKS } from './types';
 import type {
   PublishableResponse,
+  PublishableStatus,
   Questionnaire,
   QuestionnaireAnswer,
   TrustControlStatus,
 } from './types';
 
-const ANSWER: Record<'PASS' | 'FAIL', TrustControlStatus> = {
+const ANSWER: Record<PublishableStatus, TrustControlStatus> = {
   PASS: 'implemented',
   FAIL: 'partial',
+  // An excepted failure is partial, not implemented: an answer citing it is
+  // withheld until the exception is resolved.
+  EXCEPTION: 'partial',
 };
 
 // The reviewed knowledge file: question/answer entries whose answers may only

@@ -8,6 +8,7 @@ import {
   PostureTrendStore,
   type ComplianceControlStatus,
   type MappedFramework,
+  type PublishedStatus,
   type ReconciliationRecord,
   type ReconciliationStore,
 } from '@khalifa/risk-engine';
@@ -27,7 +28,8 @@ export interface PublishableRequirement {
   requirement: string;
   title: string;
   section: string;
-  status: 'PASS' | 'FAIL';
+  /** EXCEPTION: passes except for findings under an accepted, unexpired exception. */
+  status: PublishedStatus;
 }
 
 // A mapped-framework requirement derives from canonical controls: it is
@@ -123,18 +125,21 @@ export function publishableFrom(
     };
   }
   const requirements: PublishableRequirement[] = [];
-  const cisPublishable = new Map<string, 'PASS' | 'FAIL'>();
+  const cisPublishable = new Map<string, PublishedStatus>();
   for (const r of record.requirements) {
     if (!r.publishable || !r.allowlisted) continue;
-    if (r.khalifaStatus !== 'PASS' && r.khalifaStatus !== 'FAIL') continue;
+    if (r.securityHubStatus !== 'PASSED' && r.securityHubStatus !== 'FAILED') continue;
     const control = getControlById(r.requirement, 'CIS_AWS_FOUNDATIONS');
     if (!control) continue;
-    cisPublishable.set(r.requirement, r.khalifaStatus);
+    // Records from before exceptions have no publishedStatus.
+    const status: PublishedStatus =
+      r.publishedStatus ?? (r.securityHubStatus === 'PASSED' ? 'PASS' : 'FAIL');
+    cisPublishable.set(r.requirement, status);
     requirements.push({
       requirement: r.requirement,
       title: control.title,
       section: control.section,
-      status: r.khalifaStatus,
+      status,
     });
   }
 
@@ -151,14 +156,21 @@ export function publishableFrom(
   };
 }
 
+/** The worst of the controls' statuses: FAIL, then EXCEPTION, then PASS. */
+export function combinedStatus(statuses: readonly PublishedStatus[]): PublishedStatus {
+  if (statuses.includes('FAIL')) return 'FAIL';
+  if (statuses.includes('EXCEPTION')) return 'EXCEPTION';
+  return 'PASS';
+}
+
 export function deriveMappedPublishable(
-  cisPublishable: ReadonlyMap<string, 'PASS' | 'FAIL'>,
+  cisPublishable: ReadonlyMap<string, PublishedStatus>,
   baselineStatuses: BaselineStatuses
 ): PublishableMappedRequirement[] {
   const published: PublishableMappedRequirement[] = [];
   for (const framework of MAPPED_FRAMEWORKS) {
     for (const citation of citationsByFramework(framework)) {
-      const statuses: Array<'PASS' | 'FAIL'> = [];
+      const statuses: PublishedStatus[] = [];
       let resolvable = true;
       for (const controlId of citation.controls) {
         const cis = cisPublishable.get(controlId);
@@ -180,7 +192,7 @@ export function deriveMappedPublishable(
         requirement: citation.requirement,
         title: citation.title,
         section: citation.section,
-        status: statuses.includes('FAIL') ? 'FAIL' : 'PASS',
+        status: combinedStatus(statuses),
       });
     }
   }

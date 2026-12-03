@@ -77,7 +77,7 @@ describe('publishableFrom', () => {
   it.each([
     ['not publishable', { publishable: false }],
     ['not allowlisted', { allowlisted: false }],
-    ['without a PASS or FAIL', { khalifaStatus: 'NOT_EVALUATED' }],
+    ['without a Security Hub result', { securityHubStatus: null }],
     ['not a known CIS control', { requirement: '9.99' }],
   ])('drops a requirement %s', (_name, overrides) => {
     const out = publishableFrom(record({ requirements: [requirement(overrides)] }), NOW);
@@ -87,10 +87,28 @@ describe('publishableFrom', () => {
 
   it('emits FAIL as FAIL; how to show it is the sync to decide', () => {
     const out = publishableFrom(
-      record({ requirements: [requirement({ khalifaStatus: 'FAIL' })] }),
+      record({ requirements: [requirement({ securityHubStatus: 'FAILED' })] }),
       NOW
     );
     expect(out.requirements[0].status).toBe('FAIL');
+  });
+
+  it('publishes EXCEPTION for a failure under an accepted exception', () => {
+    const out = publishableFrom(
+      record({ requirements: [requirement({ publishedStatus: 'EXCEPTION' })] }),
+      NOW
+    );
+    expect(out.requirements[0].status).toBe('EXCEPTION');
+  });
+
+  it('publishes the reference status even where Khalifa disagrees', () => {
+    const out = publishableFrom(
+      record({
+        requirements: [requirement({ khalifaStatus: 'FAIL', securityHubStatus: 'PASSED' })],
+      }),
+      NOW
+    );
+    expect(out.requirements[0].status).toBe('PASS');
   });
 
   it('lists nothing from a STALE record', () => {

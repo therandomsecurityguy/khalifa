@@ -52,10 +52,14 @@ export {
 } from './compliance-engine';
 export {
   DynamoDBReconciliationStore,
+  type FailingAccount,
+  type PublishedStatus,
   type ReconciliationRecord,
   type ReconciliationStore,
   type RequirementReconciliation,
 } from './cis-reconciliation';
+export type { ExceptionState, ExceptionStatus } from './cis-exceptions';
+export type { Regression, RegressionReason } from './cis-regressions';
 export { globMatch } from './glob';
 export { extractRulePath, type RulePath } from './rule-path';
 export { pathLikelihood, type PathLikelihood, type PathLikelihoodFactors } from './likelihood';

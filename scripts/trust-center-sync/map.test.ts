@@ -19,6 +19,23 @@ describe('buildTrustFragment', () => {
     expect(items.find((item) => item.title === 'CloudTrail enabled')?.status).toBe('partial');
   });
 
+  it('maps EXCEPTION to partial and says the exception is documented and time-limited', () => {
+    const fragment = buildTrustFragment({
+      ...response,
+      requirements: [
+        {
+          requirement: '2.1',
+          title: 'CloudTrail enabled',
+          section: '2. Logging',
+          status: 'EXCEPTION',
+        },
+      ],
+    });
+    const item = fragment.controls.flatMap((domain) => domain.items)[0];
+    expect(item.status).toBe('partial');
+    expect(item.description).toContain('documented and time-limited exception');
+  });
+
   it('groups by section and sorts deterministically', () => {
     const fragment = buildTrustFragment(response);
     expect(fragment.controls.map((domain) => domain.domain)).toEqual(['1. Identity', '2. Logging']);
