@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Rule-quality snapshot store
+
+### Added
+
+- **Persisted rule-quality snapshots** (gap-plan tier-2 item #8): each risk run writes the latest per-rule quality (open/suppressed/resolved counts, dismissal and corroboration rates, verdict) to a new `rule_quality` table — one row per rule, overwritten each run, stamped with `evaluatedAt`. `GET /rules/quality` serves the latest snapshot and its timestamp, ranked noisy-first exactly as before, and falls back to the live computation when no snapshot exists yet or the store is unreadable; a snapshot failure is logged and never fails the risk run. Deployment: table (CMK, PITR, deletion protection), rule-runner write and API read in IAM, `RULE_QUALITY_TABLE` through Helm (now schema-required), Terraform outputs/helm_values wiring, and tftest pins for the table shape and both roles. The ticketing gate does not read the snapshot yet — wiring measured quality into auto-ticketing stays a calibration follow-up.
+
 ## [Unreleased] - Scheduled intel feeds (CISA KEV + Feodo C2)
 
 ### Added

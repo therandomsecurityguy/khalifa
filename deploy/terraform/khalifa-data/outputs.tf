@@ -26,6 +26,7 @@ output "tables" {
     access_analyzer    = aws_dynamodb_table.access_analyzer.name
     behavior_baselines = aws_dynamodb_table.behavior_baselines.name
     least_privilege    = aws_dynamodb_table.least_privilege.name
+    rule_quality       = aws_dynamodb_table.rule_quality.name
   }
 }
 
@@ -111,6 +112,7 @@ output "helm_values" {
       threatIntelFeedUrl          = var.threat_intel_feed_url
       kevFeedUrl                  = var.kev_feed_url
       leastPrivilegeTable         = aws_dynamodb_table.least_privilege.name
+      ruleQualityTable            = aws_dynamodb_table.rule_quality.name
       aiUseCasesTable             = aws_dynamodb_table.ai_use_cases.name
       serviceTokensTable          = aws_dynamodb_table.service_tokens.name
       riskRegisterTable           = aws_dynamodb_table.risk_register.name

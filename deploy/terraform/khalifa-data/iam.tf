@@ -6,6 +6,7 @@ locals {
     aws_dynamodb_table.posture_trends.arn,
     aws_dynamodb_table.access_analyzer.arn,
     aws_dynamodb_table.least_privilege.arn,
+    aws_dynamodb_table.rule_quality.arn,
   ]
   dynamodb_index_arns = [for arn in local.dynamodb_table_arns : "${arn}/index/*"]
 
@@ -21,6 +22,7 @@ locals {
     aws_dynamodb_table.posture_trends.arn,
     aws_dynamodb_table.access_analyzer.arn,
     aws_dynamodb_table.least_privilege.arn,
+    aws_dynamodb_table.rule_quality.arn,
     aws_dynamodb_table.ai_use_cases.arn,
     aws_dynamodb_table.service_tokens.arn,
     aws_dynamodb_table.risk_register.arn,

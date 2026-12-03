@@ -50,6 +50,16 @@ const VERDICT_ORDER: Record<RuleQualityVerdict, number> = {
   reliable: 3,
 };
 
+// Noisy rules first, then the most-handled, then id: the order both the
+// computed report and the stored snapshots publish.
+export function compareRuleQuality(a: RuleQuality, b: RuleQuality): number {
+  return (
+    VERDICT_ORDER[a.verdict] - VERDICT_ORDER[b.verdict] ||
+    b.handled - a.handled ||
+    a.ruleId.localeCompare(b.ruleId)
+  );
+}
+
 export function buildRuleQuality(counts: Record<string, RuleStatusCounts>): RuleQuality[] {
   return Object.entries(counts)
     .map(([ruleId, status]) => {
@@ -69,10 +79,5 @@ export function buildRuleQuality(counts: Record<string, RuleStatusCounts>): Rule
           : null;
       return { ruleId, ...status, handled, dismissalRate, corroborationRate, verdict };
     })
-    .sort(
-      (a, b) =>
-        VERDICT_ORDER[a.verdict] - VERDICT_ORDER[b.verdict] ||
-        b.handled - a.handled ||
-        a.ruleId.localeCompare(b.ruleId)
-    );
+    .sort(compareRuleQuality);
 }
