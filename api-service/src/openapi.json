@@ -269,6 +269,35 @@
         }
       }
     },
+    "/access": {
+      "get": {
+        "tags": ["Session"],
+        "operationId": "getAccess",
+        "summary": "The RBAC assignment model, default role, and trusted sign-in domain",
+        "description": "Requires **Admin**. Configuration-derived: the Cognito groups mapped to each role (most privileged first), the default a trusted sign-in gets, and the domain the deployment restricts sign-ins to (empty when unset). Membership lives in Cognito and is deliberately not listed.",
+        "responses": {
+          "200": {
+            "description": "`assignments` (group to role), `defaultRole`, and `domain`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Admin role required."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/rules": {
       "get": {
         "tags": ["Rules"],

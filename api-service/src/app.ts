@@ -91,6 +91,7 @@ import {
 import { getTrend, listTrendMetrics } from './routes/trends';
 import { getIntegrationsStatus, suppressIssue, reopenIssue } from './routes/integrations';
 import { getSession } from './routes/session';
+import { getAccess } from './routes/access';
 import { getRule, getRuleQuality, listRules } from './routes/rules';
 import { getPublishableRequirements } from './routes/trust-center';
 import { getTrustCenterStatus } from './routes/trust-center-status';
@@ -171,6 +172,7 @@ app.use(originGuard);
 app.use(validateGremlinSelectors);
 
 app.get('/session', requireViewer, getSession);
+app.get('/access', requireAdmin, getAccess);
 app.get('/rules', requireViewer, listRules);
 app.get('/rules/quality', requireViewer, getRuleQuality);
 app.get('/rules/:id', requireViewer, getRule);

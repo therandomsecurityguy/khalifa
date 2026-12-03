@@ -54,6 +54,32 @@ describe('AppNav', () => {
     expect(await screen.findByText('analyst@example.com')).toHaveAttribute('title', 'Analyst');
   });
 
+  it('hides admin-only pages from roles below Admin', async () => {
+    usePathname.mockReturnValue('/integrations');
+    render(<AppNav />);
+
+    const pages = await screen.findByRole('navigation', { name: 'Connectors' });
+    expect(
+      within(pages)
+        .getAllByRole('link')
+        .map((link) => link.textContent)
+    ).toEqual(['Data sources', 'Integrations']);
+  });
+
+  it('shows admin-only pages to admins', async () => {
+    usePathname.mockReturnValue('/integrations');
+    mockedSession.mockResolvedValue({
+      email: 'admin@example.com',
+      role: 'Admin',
+      canManageIssues: true,
+    });
+    render(<AppNav />);
+
+    await screen.findByText('admin@example.com');
+    const pages = screen.getByRole('navigation', { name: 'Connectors' });
+    expect(within(pages).getByRole('link', { name: 'Access' })).toHaveAttribute('href', '/access');
+  });
+
   it('files Identity tools under Inventory and shows no page row off the map', async () => {
     usePathname.mockReturnValue('/least-privilege');
     const { rerender } = render(<AppNav />);

@@ -1,6 +1,7 @@
 import type {
   AccountCoverage,
   AccountSummary,
+  AccessResponse,
   AiAgentDetail,
   AiInventorySection,
   AiInventoryType,
@@ -253,6 +254,10 @@ async function request<T>(
 
 export function getSession(options: RequestOptions = {}): Promise<Session> {
   return request('/session', options);
+}
+
+export function getAccess(options: RequestOptions = {}): Promise<AccessResponse> {
+  return request('/access', options);
 }
 
 export function getIssues(

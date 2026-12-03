@@ -121,12 +121,19 @@ function headerValue(req: Request, name: string): string | undefined {
   return value?.trim() || undefined;
 }
 
+// The deployed sign-in domain policy: the normalized
+// ACCESS_TRUSTED_EMAIL_DOMAIN, empty when the deployment trusts any domain the
+// Access policy vouches for.
+export function trustedEmailDomain(): string {
+  return process.env.ACCESS_TRUSTED_EMAIL_DOMAIN?.trim().toLowerCase() || '';
+}
+
 // Restricts the verified-email identities the Access path trusts to one domain.
 // Unset (the default) keeps the path usable with any email the Access team
 // already vouches for: the Access policy is the gate, not this check.
 export function isTrustedEmail(email?: string): email is string {
   if (!email) return false;
-  const domain = process.env.ACCESS_TRUSTED_EMAIL_DOMAIN?.trim().toLowerCase();
+  const domain = trustedEmailDomain();
   if (!domain) return true;
   const at = email.lastIndexOf('@');
   if (at <= 0 || at === email.length - 1) return false;

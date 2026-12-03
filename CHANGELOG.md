@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Access page (RBAC assignment model)
+
+### Added
+
+- **`GET /access`** (Admin+): the RBAC assignment model as configured — the Cognito groups mapped to each role (most privileged first, from the same table `userRole()` reads), the default a trusted sign-in gets, and the domain the deployment restricts sign-ins to (empty when unset). Config-derived like the fork's email allowlists; membership stays in Cognito and is deliberately not listed. The UI gains an admin-only **Access** entry under Connectors (`sectionsFor` now hides `adminOnly` routes below Admin), and the page renders the group-to-role table plus the domain floor and where membership is managed; a non-admin who reaches the URL sees the admins-only notice. `trustedEmailDomain()` is extracted from the auth middleware so the route publishes exactly the policy `isTrustedEmail` enforces.
+
 ## [Unreleased] - Rule-quality snapshot store
 
 ### Added

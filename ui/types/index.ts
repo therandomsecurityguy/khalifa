@@ -185,6 +185,18 @@ export interface Session {
   canManageIssues: boolean;
 }
 
+export interface AccessAssignment {
+  group: string;
+  role: 'Admin' | 'Analyst' | 'Viewer';
+}
+
+export interface AccessResponse {
+  assignments: AccessAssignment[];
+  defaultRole: 'Admin' | 'Analyst' | 'Viewer';
+  /** Empty when the deployment trusts any domain the Access policy vouches for. */
+  domain: string;
+}
+
 export interface ResourceLabelCount {
   label: string;
   count: number;
