@@ -68,6 +68,7 @@ data:
   RECONCILIATION_SECURITY_HUB_REGION: {{ .Values.reconciliation.securityHubRegion | quote }}
   RECONCILIATION_MIN_AGREEMENT_DAYS: {{ .Values.reconciliation.minAgreementDays | quote }}
   RECONCILIATION_PUBLISH_ALLOWLIST: {{ join "," .Values.reconciliation.publishAllowlist | quote }}
+  RECONCILIATION_EXCEPTIONS: {{ toJson (.Values.reconciliation.exceptions | default list) | quote }}
   TRUST_CENTER_SYNC_CLIENT_ID: {{ default "" .Values.reconciliation.trustCenterSyncClientId | quote }}
 ---
 apiVersion: v1

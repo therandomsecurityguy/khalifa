@@ -3333,6 +3333,32 @@
         }
       }
     },
+    "/compliance/reconciliation/status": {
+      "get": {
+        "tags": ["Compliance"],
+        "operationId": "getTrustCenterStatus",
+        "summary": "Trust-center status: CIS, mapped frameworks, exceptions, and regressions",
+        "description": "Requires **Viewer**. Internal-only companion to the publishable endpoint: for every CIS requirement it returns Security Hub's status beside Khalifa's, whether it is published (PASS/FAIL/EXCEPTION), why it is held back (`blockedBy`), and where it fails; for SOC 2 and ISO 27001, each requirement with its cited controls. Also carries the configured exceptions and their state, and the regressions detected against the previous run. Unlike the publishable endpoint it includes accounts, Regions, exceptions, and regressions, so it is never served to the trust-center sync.",
+        "responses": {
+          "200": {
+            "description": "`status`, `generatedAt`, `baselineAvailable`, `cis`, `requirements`, `exceptions`, `regressionBaseline`, `regressionCount`, `regressions`, `newlyFailing`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/compliance/reconciliation/publishable": {
       "get": {
         "tags": ["Compliance"],

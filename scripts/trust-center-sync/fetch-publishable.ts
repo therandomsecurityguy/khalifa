@@ -64,7 +64,7 @@ export async function fetchPublishable(
   return parsePublishableResponse(body);
 }
 
-const STATUSES: PublishableStatus[] = ['PASS', 'FAIL'];
+const STATUSES: PublishableStatus[] = ['PASS', 'FAIL', 'EXCEPTION'];
 
 /** Strictly re-projects the payload onto the fields that may leave Khalifa. */
 export function parsePublishableResponse(body: unknown): PublishableResponse {

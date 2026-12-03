@@ -120,6 +120,10 @@ release will roll back, which is safe but noisy.
   ConfigMap; off while unset. Runbook in `OPERATIONAL.md`.
 - **CIS reconciliation**: `securityhub_reader_role_arn` (audit account,
   read-only). Required before any trust-center publishing.
+- **CIS exceptions**: `reconciliation.exceptions` — reviewed entries
+  (Security Hub control, exact resource id, reason, owner, approver, expiry)
+  that publish a matching failure as partial instead of failing. An invalid
+  entry stops reconciliation; treat edits as safety-relevant.
 - **Canaries / DSPM allowlist**: `ENABLE_CANARIES`, `dspm_bucket_allowlist`.
 - **Slack issue sink**: create the `khalifa/slack-webhook` secret out-of-band
   (CLI or console) and deploy with `SLACK_WEBHOOK_SECRET_ARN`; the stack

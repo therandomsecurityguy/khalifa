@@ -92,6 +92,7 @@ import { getIntegrationsStatus, suppressIssue, reopenIssue } from './routes/inte
 import { getSession } from './routes/session';
 import { getRule, getRuleQuality, listRules } from './routes/rules';
 import { getPublishableRequirements } from './routes/trust-center';
+import { getTrustCenterStatus } from './routes/trust-center-status';
 import { getSecret, listSecretReaderCounts, listSecrets } from './routes/secrets';
 
 const app = express();
@@ -275,6 +276,7 @@ app.get(
   requireTrustCenterSync,
   getPublishableRequirements
 );
+app.get('/compliance/reconciliation/status', requireViewer, getTrustCenterStatus);
 
 app.get('/identity/escalation-paths', requireViewer, getEscalationPaths);
 app.get('/identity/unused-permissions', requireViewer, getUnusedPermissions);

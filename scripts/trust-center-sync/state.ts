@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { FRAMEWORK_NAMES, assertSanitizedValue } from './map';
+import { CONTROL_STATUS, FRAMEWORK_NAMES, assertSanitizedValue } from './map';
 import type {
   ChangelogEntry,
   PostureState,
@@ -13,10 +13,7 @@ const FETCH_TIMEOUT_MS = 10_000;
 
 const NAMES: Record<string, string> = FRAMEWORK_NAMES;
 
-const ANSWER: Record<'PASS' | 'FAIL', TrustControlStatus> = {
-  PASS: 'implemented',
-  FAIL: 'partial',
-};
+const ANSWER = CONTROL_STATUS;
 
 /** `${framework}:${requirement}` → the answer the page publishes. */
 export function currentPosture(response: PublishableResponse): Record<string, TrustControlStatus> {

@@ -77,10 +77,13 @@ export const FRAMEWORK_NAMES: Record<PublishedFramework, string> = {
   ...Object.fromEntries(Object.entries(MAPPED_FRAMEWORK_META).map(([id, meta]) => [id, meta.name])),
 } as Record<PublishedFramework, string>;
 
-const CONTROL_STATUS: Record<PublishableRequirement['status'], TrustControlStatus> = {
+export const CONTROL_STATUS: Record<PublishableRequirement['status'], TrustControlStatus> = {
   PASS: 'implemented',
   FAIL: 'partial',
+  EXCEPTION: 'partial',
 };
+
+const EXCEPTION_NOTE = ' Implemented, with a documented and time-limited exception.';
 
 // A tripwire on top of the endpoint's server-side whitelist: nothing that can
 // identify an account, resource, or piece of evidence may reach the page.
@@ -141,7 +144,9 @@ export function buildTrustFragment(response: PublishableResponse): TrustConfigFr
       const items = domains.get(requirement.section) ?? [];
       items.push({
         title: requirement.title,
-        description: `${frameworkName(framework)}; requirement ${requirement.requirement}.`,
+        description:
+          `${frameworkName(framework)}; requirement ${requirement.requirement}.` +
+          (requirement.status === 'EXCEPTION' ? EXCEPTION_NOTE : ''),
         status: CONTROL_STATUS[requirement.status],
       });
       domains.set(requirement.section, items);

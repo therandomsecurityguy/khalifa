@@ -14,6 +14,7 @@ import {
   runReconciliation,
   securityHubClientForRole,
 } from './cis-reconciliation';
+import { snsRegressionNotifier } from './cis-regressions';
 
 interface ComplianceRuntime {
   connect(): Promise<void>;
@@ -88,6 +89,10 @@ async function reconcileFromEnv(reports: ComplianceReport[]): Promise<'OK' | 'ST
       store: new DynamoDBReconciliationStore(
         process.env.COMPLIANCE_REPORTS_TABLE || 'ComplianceReports'
       ),
+      // Regressions go to the issues topic when one is configured.
+      ...(process.env.ISSUES_TOPIC_ARN
+        ? { notify: snsRegressionNotifier(process.env.ISSUES_TOPIC_ARN) }
+        : {}),
     }
   );
   return record.status;

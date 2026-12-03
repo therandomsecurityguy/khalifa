@@ -2,6 +2,15 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - CIS exceptions and regression detection
+
+### Added
+
+- **Accepted CIS exceptions** (`reconciliation.exceptions`, reviewed in the Helm values): a Security Hub control failing on one resource on purpose — with a reason, owner, approver, and dates at most 365 days apart — publishes as `EXCEPTION` (partial, with a "documented and time-limited exception" note) instead of failing, while any failure the exceptions do not cover still publishes FAIL, and the Khalifa-vs-Security Hub comparison is untouched. Exceptions expire from the start of `expiresOn`; an invalid entry stops reconciliation so nothing is published from a bad list. `GET /compliance/reconciliation/status` (staff, Viewer+) lists every exception's state (`ACTIVE` / `EXPIRING_SOON` / `EXPIRED` / `UNUSED`) and the requirements' published states and blockers.
+- **Regression detection**: each run diffs the failing findings against the previous record (a newly onboarded account is never flooded; a NOT_AVAILABLE flap does not alert twice) and flags requirements that went PASS/EXCEPTION → FAIL, with `EXCEPTION_EXPIRED` as the reason when an expired exception is behind it. With `ISSUES_TOPIC_ARN` set, the compliance job publishes one `kind=cis-regression` message per run to that topic; a STALE record carries the previous failing set forward so an outage never forgets what was failing.
+- **Publishable status now follows the documented Security Hub reference**: the publishable endpoint previously sent Khalifa's own status; `OPERATIONAL.md` has always documented Security Hub's (`FAILED` if any account/Region fails, otherwise `PASSED`), which exceptions require — an excepted failure must publish as partial, and disagreements stay triage-only. The trust-center sync maps `EXCEPTION` to partial, appends the exception note to the requirement's description, and withholds questionnaire answers that cite an excepted requirement (it is not "implemented"). `EXCEPTION` never counts as a passing claim in mapped frameworks: `combinedStatus` takes the worst of the cited controls.
+- **Load-bearing edit, deliberate**: `packages/risk-engine/src/cis-reconciliation.ts` gains the exception-aware aggregate, published status, failing-account detail, STALE carry-forward, and `RECONCILIATION_EXCEPTIONS` parsing (`cis-exceptions.ts` / `cis-regressions.ts` are new modules), pinned by the ported exception/regression suites plus new reconciliation, route, status-endpoint, and sync tests.
+
 ## [Unreleased] - Collector: container-image links and secret rotation state
 
 ### Added
