@@ -2,6 +2,13 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Collector: container-image links and secret rotation state
+
+### Added
+
+- **ContainerImage → workload links** (RULE-003's image path): image-based Lambda functions are read once more (`GetFunction`) for their stable `image_uri`, and the collector links `ContainerImage --RUNS_ON--> LambdaFunction` when the URI matches the collected repository image (digest- or tag-pinned) — so RULE-003's "critical CVE on a container image running on an exposed workload" can actually match; no links are fabricated for ECS tasks or Kubernetes pods, which are not collected. The member role template and hub home-collection statements gain exactly `lambda:GetFunction` (pin-tested in `collector-role-template.test.ts`); **operator step**: re-deploy the collector role/StackSet.
+- **Secret rotation state**: Secret vertices now carry `rotation_pending` (a version stuck `AWSPENDING` without `AWSCURRENT` — a failed rotation that keeps failing until the label is cleared) plus the rotation source (`rotation_lambda_arn`, `rotation_role_arn`, `owning_service`, `next_rotation`, `last_changed`); turning rotation off clears the stale source fields via `clearProperties`. The secrets API carries `rotationPending`, and `/secrets` shows a **Rotation pending** badge. (Ported from the production fork's collector depth; the related `deleted_date` guard and S3 lifecycle reads stay on the porting plan.)
+
 ## [Unreleased] - Model-invocation-log baselines
 
 ### Added

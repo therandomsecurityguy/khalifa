@@ -72,6 +72,9 @@ describe('organization collection infrastructure', () => {
     // Also granted to the hub in khalifa-data/iam.tf.
     expect(roleTemplate).toContain('lambda:ListFunctionUrlConfigs');
     expect(roleTemplate).toContain('lambda:GetPolicy');
+    // Image-based functions are read once more for their stable image URI,
+    // which links the function to its ContainerImage (RULE-003's image path).
+    expect(roleTemplate).toContain('lambda:GetFunction');
     // Reads the CVEs RULE-003 and the exploitability factor consume; also
     // granted to the hub in khalifa-data/iam.tf.
     expect(roleTemplate).toContain('inspector2:ListFindings');

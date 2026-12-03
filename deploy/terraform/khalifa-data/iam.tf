@@ -188,6 +188,7 @@ locals {
         "guardduty:ListMembers",
         "guardduty:ListPublishingDestinations",
         "inspector2:ListFindings",
+        "lambda:GetFunction",
         "lambda:GetPolicy",
         "lambda:ListAliases",
         "lambda:ListFunctions",

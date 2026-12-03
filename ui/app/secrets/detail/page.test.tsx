@@ -21,6 +21,7 @@ const secret: SecretInventoryItem = {
   region: 'us-west-2',
   encryption: 'customer-managed',
   rotationEnabled: null,
+  rotationPending: false,
   lastRotated: null,
   createdAt: '2025-09-06T00:00:00.000Z',
   lastAccessed: null,

@@ -262,6 +262,11 @@ function Rotation({ item, now }: { item: SecretInventoryItem; now: number }) {
   return (
     <>
       <Badge tone={off ? TONES.danger : TONES.success}>{off ? 'Off' : 'On'}</Badge>
+      {item.rotationPending && (
+        <div className="mt-1">
+          <Badge tone={TONES.warning}>Rotation pending</Badge>
+        </div>
+      )}
       {note && <div className="mt-1 text-xs text-gray-500">{note}</div>}
     </>
   );

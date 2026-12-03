@@ -35,6 +35,7 @@ function item(overrides: Partial<SecretInventoryItem> = {}): SecretInventoryItem
     region: 'us-west-2',
     encryption: 'aws-managed',
     rotationEnabled: true,
+    rotationPending: false,
     lastRotated: '2026-10-12T00:00:00.000Z',
     createdAt: null,
     lastAccessed: null,
