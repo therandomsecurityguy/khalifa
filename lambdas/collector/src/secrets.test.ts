@@ -55,6 +55,45 @@ describe('collectSecrets', () => {
     ).toEqual([]);
   });
 
+  it('records a secret scheduled for deletion from its list entry, and clears the mark otherwise', async () => {
+    const pending = `arn:aws:secretsmanager:us-west-2:${account}:secret:app/old-MnOpQr`;
+    const secrets = {
+      send: jest.fn(async (command: { constructor: { name: string }; input: any }) => {
+        if (command.constructor.name === 'ListSecretsCommand') {
+          return {
+            SecretList: [
+              { ARN: open, Name: 'app/open' },
+              {
+                ARN: pending,
+                Name: 'app/old',
+                DeletedDate: new Date('2026-11-03T00:00:00.000Z'),
+                CreatedDate: new Date('2025-01-01T00:00:00.000Z'),
+              },
+            ],
+          };
+        }
+        return command.constructor.name === 'DescribeSecretCommand'
+          ? { ARN: command.input.SecretId }
+          : {};
+      }),
+    };
+    const ssm = { send: jest.fn(async () => ({ Parameters: [] })) };
+
+    const { nodes } = await collectSecrets(secrets as any, ssm as any, account, 'us-west-2');
+
+    expect(secrets.send.mock.calls[0][0].input).toMatchObject({ IncludePlannedDeletion: true });
+    const pendingNode = nodes.find((node) => node.id === pending);
+    expect(pendingNode?.properties).toMatchObject({
+      deleted_date: '2026-11-03T00:00:00.000Z',
+      created_at: '2025-01-01T00:00:00.000Z',
+    });
+    expect(pendingNode?.clearProperties).toBeUndefined();
+    expect(secrets.send.mock.calls.filter(([c]: any) => c.input.SecretId === pending)).toEqual([]);
+    const openNode = nodes.find((node) => node.id === open);
+    expect(openNode?.properties.deleted_date).toBeUndefined();
+    expect(openNode?.clearProperties).toContain('deleted_date');
+  });
+
   it('records a secret whose resource policy read is denied', async () => {
     const [secrets, ssm] = clients((command, id) => {
       if (command === 'GetResourcePolicyCommand' && id === denied) throw denial();

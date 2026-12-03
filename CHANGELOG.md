@@ -2,6 +2,13 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Pending-deletion secret guard
+
+### Added
+
+- **Secrets scheduled for deletion** (gap-plan tier-2 item #9): the collector lists secrets with `IncludePlannedDeletion` and records `deleted_date` from the ListSecrets entry alone — DescribeSecret and GetResourcePolicy are skipped for them, since a delete-pending secret cannot be read and those calls could fail the stage. A restored secret clears the mark at its next collection. Risk-engine rules (RULE-005's Internet→crown-jewel path and the RULE-010/032/033 secret shares), the KH-PATH-1 compliance control, the API's attack-path search hops, and reader-count matching all skip vertices with `deleted_date` through one shared `NOT_PENDING_DELETION` predicate: a secret nobody can read is neither a rule target nor a path hop.
+- **Whole-program test typechecking** for `@khalifa/risk-engine` and `@khalifa/integrations` (tier-2 item #10): their `typecheck` scripts now use `tsconfig.test.json`, which includes test files (the build config excludes them), so test code is typechecked in CI.
+
 ## [Unreleased] - Stored UEBA baselines and scored secret reads
 
 ### Added

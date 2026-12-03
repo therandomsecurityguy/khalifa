@@ -847,6 +847,12 @@ describe('Khalifa Baseline controls backfilled from rules', () => {
     expect(query).toContain(predicate);
   });
 
+  it('skips secrets pending deletion on the crown-jewel path', async () => {
+    const query = await queryFor('KH-PATH-1');
+
+    expect(query).toContain("hasNot('deleted_date')");
+  });
+
   // 22 and 3389 belong to CIS 5.2 and 5.3. Repeating them here would report the
   // same security group twice across two frameworks.
   it('KH-5.6 covers the database and search ports, not the admin ports', async () => {
