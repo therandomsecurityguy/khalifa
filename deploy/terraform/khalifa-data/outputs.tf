@@ -19,12 +19,13 @@ output "neptune_security_group_id" {
 output "tables" {
   description = "DynamoDB table names keyed by workload use."
   value = {
-    issues          = aws_dynamodb_table.issues.name
-    evidence        = aws_dynamodb_table.evidence.name
-    reports         = aws_dynamodb_table.reports.name
-    posture_trends  = aws_dynamodb_table.posture_trends.name
-    access_analyzer = aws_dynamodb_table.access_analyzer.name
-    least_privilege = aws_dynamodb_table.least_privilege.name
+    issues             = aws_dynamodb_table.issues.name
+    evidence           = aws_dynamodb_table.evidence.name
+    reports            = aws_dynamodb_table.reports.name
+    posture_trends     = aws_dynamodb_table.posture_trends.name
+    access_analyzer    = aws_dynamodb_table.access_analyzer.name
+    behavior_baselines = aws_dynamodb_table.behavior_baselines.name
+    least_privilege    = aws_dynamodb_table.least_privilege.name
   }
 }
 
@@ -99,6 +100,7 @@ output "helm_values" {
       reportsTable                = aws_dynamodb_table.reports.name
       postureTrendsTable          = aws_dynamodb_table.posture_trends.name
       accessAnalyzerTable         = aws_dynamodb_table.access_analyzer.name
+      behaviorBaselineTable       = aws_dynamodb_table.behavior_baselines.name
       trafficObservationsTable    = aws_dynamodb_table.traffic_observations.name
       threatIndicatorsTable       = aws_dynamodb_table.threat_indicators.name
       threatIntelCveListS3Uri     = var.threat_intel_cve_list_s3_uri

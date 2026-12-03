@@ -15,6 +15,7 @@ data:
   REPORTS_TABLE: {{ .Values.config.reportsTable | quote }}
   POSTURE_TRENDS_TABLE: {{ .Values.config.postureTrendsTable | quote }}
   ACCESS_ANALYZER_TABLE: {{ .Values.config.accessAnalyzerTable | quote }}
+  BEHAVIOR_BASELINE_TABLE: {{ .Values.config.behaviorBaselineTable | quote }}
   TRAFFIC_OBSERVATIONS_TABLE: {{ .Values.config.trafficObservationsTable | quote }}
   THREAT_INDICATORS_TABLE: {{ .Values.config.threatIndicatorsTable | quote }}
   THREAT_INTEL_CVE_LIST_S3_URI: {{ .Values.config.threatIntelCveListS3Uri | quote }}

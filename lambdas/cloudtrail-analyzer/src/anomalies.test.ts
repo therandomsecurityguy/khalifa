@@ -55,12 +55,11 @@ describe('buildAnomalyQueries input guards', () => {
 });
 
 describe('buildAnomalyQueries', () => {
-  it('builds the six detection queries with the database and window bound in', () => {
+  it('builds the five detection queries with the database and window bound in', () => {
     const queries = buildAnomalyQueries(DATABASE, 90);
 
     expect(queries.map((q) => q.type)).toEqual([
       'ROOT_USAGE',
-      'SECRET_READ_NEW_SOURCE_IP',
       'NEW_API_FOR_PRINCIPAL',
       'UNUSUAL_HOUR_ACTIVITY',
       'SHADOW_AI_USAGE',
@@ -78,34 +77,25 @@ describe('buildAnomalyQueries', () => {
       "log_date >= date_format(current_date - interval '90' day, '%Y/%m/%d')"
     );
 
-    // Secret reads: the DISTINCT source IPs in the baseline window, joined
-    // left — an IP absent from the set is a new source for the principal.
-    expect(queries[1].sql).toContain("'GetSecretValue', 'BatchGetSecretValue'");
-    expect(queries[1].sql).toContain('WITH baseline_ips AS');
-    expect(queries[1].sql).toContain('LEFT JOIN baseline_ips');
-    expect(queries[1].sql).toContain('WHERE baseline_ips.principal_arn IS NULL');
-    expect(queries[1].sql).toContain("interval '7' day");
-    expect(queries[1].sql).not.toContain('principal_first_seen');
-
     // Denied spikes: daily counts for the baseline evaluator, no fixed
     // threshold in SQL.
-    expect(queries[5].sql).toContain("errorcode = 'AccessDenied'");
-    expect(queries[5].sql).toContain('AS day');
-    expect(queries[5].sql).toContain("'%Y-%m-%d'");
-    expect(queries[5].sql).not.toContain('HAVING');
-    expect(queries[5].sql).not.toContain(`>= ${ACCESS_DENIED_SPIKE_THRESHOLD}`);
+    expect(queries[4].sql).toContain("errorcode = 'AccessDenied'");
+    expect(queries[4].sql).toContain('AS day');
+    expect(queries[4].sql).toContain("'%Y-%m-%d'");
+    expect(queries[4].sql).not.toContain('HAVING');
+    expect(queries[4].sql).not.toContain(`>= ${ACCESS_DENIED_SPIKE_THRESHOLD}`);
 
     // Shadow AI: canonicalized assumed-role principals over the behavioural
     // window, restricted to the managed AI event sources.
-    expect(queries[4].sql).toContain('assumed-role/[^/]+)/.+$');
-    expect(queries[4].sql).toContain("'bedrock.amazonaws.com'");
-    expect(queries[4].sql).toContain("'bedrock-agent.amazonaws.com'");
-    expect(queries[4].sql).toContain("'bedrock-agent-runtime.amazonaws.com'");
-    expect(queries[4].sql).toContain("'sagemaker.amazonaws.com'");
-    expect(queries[4].sql).toContain("'sagemaker-runtime.amazonaws.com'");
-    expect(queries[4].sql).toContain('GROUP BY 1, 2');
-    expect(queries[4].sql).toContain("interval '7' day");
-    expect(queries[4].sql).not.toContain('principal_arn IN');
+    expect(queries[3].sql).toContain('assumed-role/[^/]+)/.+$');
+    expect(queries[3].sql).toContain("'bedrock.amazonaws.com'");
+    expect(queries[3].sql).toContain("'bedrock-agent.amazonaws.com'");
+    expect(queries[3].sql).toContain("'bedrock-agent-runtime.amazonaws.com'");
+    expect(queries[3].sql).toContain("'sagemaker.amazonaws.com'");
+    expect(queries[3].sql).toContain("'sagemaker-runtime.amazonaws.com'");
+    expect(queries[3].sql).toContain('GROUP BY 1, 2');
+    expect(queries[3].sql).toContain("interval '7' day");
+    expect(queries[3].sql).not.toContain('principal_arn IN');
   });
 
   it('parses a detail-bearing row and caps an oversized detail', () => {
@@ -178,17 +168,17 @@ describe('buildAnomalyQueries', () => {
       'arn:aws:iam::111122223333:user/khalifa-canary-2',
     ]);
 
-    expect(queries).toHaveLength(7);
-    expect(queries[6].type).toBe('CANARY_USED');
-    expect(queries[6].sql).toContain(
+    expect(queries).toHaveLength(6);
+    expect(queries[5].type).toBe('CANARY_USED');
+    expect(queries[5].sql).toContain(
       "useridentity.arn IN ('arn:aws:iam::111122223333:user/khalifa-canary-1', 'arn:aws:iam::111122223333:user/khalifa-canary-2')"
     );
-    expect(queries[6].sql).toContain("interval '90' day");
+    expect(queries[5].sql).toContain("interval '90' day");
   });
 
   it('never emits a CANARY_USED query without canary principals', () => {
-    expect(buildAnomalyQueries(DATABASE, 90)).toHaveLength(6);
-    expect(buildAnomalyQueries(DATABASE, 90, [])).toHaveLength(6);
+    expect(buildAnomalyQueries(DATABASE, 90)).toHaveLength(5);
+    expect(buildAnomalyQueries(DATABASE, 90, [])).toHaveLength(5);
   });
 
   it('bounds the behavioural-breadth queries with their own baseline window', () => {
@@ -412,6 +402,41 @@ describe('buildAnomalyNodes', () => {
     );
     expect(unweighted.properties).not.toHaveProperty('principal_blast_radius');
     expect(unweighted.properties).not.toHaveProperty('deviation_factor');
+  });
+
+  it('writes the stored-baseline deviation fields', () => {
+    const [node] = buildAnomalyNodes(
+      [
+        {
+          type: 'SECRET_READ_NEW_SOURCE_IP',
+          principalArn: 'arn:aws:iam::111122223333:role/app',
+          sourceIp: '198.51.100.7',
+          eventCount: 12,
+          firstSeen: '2026-09-10T03:00:00Z',
+          lastSeen: '2026-09-10T11:00:00Z',
+          deviationScore: 1,
+          deviationMethod: 'baseline',
+          baselineSampleDays: 30,
+          offHours: true,
+          newService: true,
+          principalBlastRadius: 'admin',
+          deviationFactor: 1,
+        },
+      ],
+      'run-1',
+      observedAt
+    );
+
+    expect(node.properties).toMatchObject({
+      anomaly_type: 'SECRET_READ_NEW_SOURCE_IP',
+      deviation_score: 1,
+      deviation_method: 'baseline',
+      baseline_sample_days: 30,
+      off_hours: true,
+      new_service: true,
+      principal_blast_radius: 'admin',
+      deviation_factor: 1,
+    });
   });
 });
 

@@ -217,6 +217,23 @@ run "data_plane" {
   }
 
   assert {
+    condition = contains(
+      jsondecode(aws_iam_role_policy.cloudtrail_analyzer.policy).Statement[0].Resource,
+      aws_dynamodb_table.behavior_baselines.arn
+    )
+    error_message = "CloudTrail analyzer IRSA must write the stored behavior baselines."
+  }
+
+  assert {
+    condition = (
+      aws_dynamodb_table.behavior_baselines.hash_key == "principalArn" &&
+      aws_dynamodb_table.behavior_baselines.ttl[0].attribute_name == "ttl" &&
+      aws_dynamodb_table.behavior_baselines.ttl[0].enabled
+    )
+    error_message = "Stored behavior baselines must be keyed by principal and expire through the ttl attribute."
+  }
+
+  assert {
     condition = one([
       for statement in jsondecode(aws_iam_role_policy.cloudtrail_analyzer.policy).Statement :
       statement if statement.Sid == "NeptuneRead"

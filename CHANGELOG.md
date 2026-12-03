@@ -2,6 +2,13 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Stored UEBA baselines and scored secret reads
+
+### Added
+
+- **Stored per-principal behavior baselines** (gap-plan slice 4b): the analyzer aggregates each principal's own history — source IPs, services, hour-of-day activity and active days — over the baseline window (the analysis window minus the recent week) and stores the profile in the `BehaviorBaselines` table (TTL 120 days; Helm `config.behaviorBaselineTable`, now required). The recent week's Secrets Manager reads are then measured against the stored profile in code rather than by a per-run SQL join: a read from an IP outside the principal's history scores 0.5, +0.25 when the hour has no baseline activity, +0.25 when Secrets Manager was never used in the window (capped at 1). Cold start — fewer than 30 active days — falls back to the fixed 30-day margin, and a principal with no stored history claims nothing. Records carry `deviation_score`, `deviation_method`, `baseline_sample_days`, and the `off_hours`/`new_service` flags, and the stored score feeds the blast-radius joint factor. A failed refresh falls back to stored items while fresh; an unreadable store leaves the fixed thresholds in charge. The AccessDenied detector keeps its own per-day comparison (its single-day sensitivity is deliberate); moving it onto the stored profile is a follow-up.
+- **Shared Athena run-loop** (`lambdas/shared/athena-query.ts`): the analyzer's start/poll/page loop, extracted so the flow analyzer can run the same loop instead of a second copy (tier-2 item #11).
+
 ## [Unreleased] - Analyzer blast-radius weighting
 
 ### Added
