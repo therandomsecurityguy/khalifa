@@ -1,6 +1,12 @@
 import { LambdaClient, ListFunctionsCommand } from '@aws-sdk/client-lambda';
 import { appendAll } from '../../shared/arrays';
-import type { Classifier, ClassificationMatch, ClassificationResult } from './classifier';
+import {
+  matchLocation,
+  type Classifier,
+  type ClassificationMatch,
+  type ClassificationResult,
+  type MatchLocation,
+} from './classifier';
 import { aggregateResults } from './s3-sampler';
 
 export interface LambdaScanResult {
@@ -41,18 +47,23 @@ export async function scanLambdaFunctions(
         }
 
         // Environment values are scanned in memory and never persisted; only
-        // aggregated classification counts are written to the graph.
-        const content = keys.map((key) => `${key}=${variables[key]}`).join('\n');
+        // aggregated classification counts are written to the graph. The
+        // variable name is the location a match is attributed to.
         const allMatches: ClassificationMatch[] = [];
-        for (const classifier of classifiers) {
-          const matches = await classifier.classify(content);
-          appendAll(allMatches, matches);
+        const locations: Array<MatchLocation | null> = [];
+        for (const key of keys) {
+          const keyMatches: ClassificationMatch[] = [];
+          for (const classifier of classifiers) {
+            appendAll(keyMatches, await classifier.classify(variables[key] ?? ''));
+          }
+          appendAll(allMatches, keyMatches);
+          locations.push(matchLocation(key, keyMatches));
         }
 
         results.push({
           functionArn: fn.FunctionArn,
           functionName: fn.FunctionName,
-          result: aggregateResults(allMatches, keys.length, 0, classifiers),
+          result: aggregateResults(allMatches, keys.length, 0, classifiers, undefined, locations),
         });
       } catch (e) {
         results.push({

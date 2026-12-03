@@ -1,11 +1,13 @@
+import { randomUUID } from 'node:crypto';
 import { S3Client } from '@aws-sdk/client-s3';
 import { LambdaClient } from '@aws-sdk/client-lambda';
 import { NeptuneRuntimeClient } from '@khalifa/risk-engine';
-import type { GraphNode, GraphEdge } from '../shared/types';
+import type { GraphNode, GraphEdge, GraphReconcile } from '../shared/types';
 import { Logger } from '../shared/types';
 import type { GraphSubmitter } from '../shared/graph-scan';
 import { createHttpGraphWriter, invokeGraphWriter } from '../shared/graph-writer-client';
 import {
+  budgetExceeded,
   scanBuckets,
   scanObject,
   optedInFor,
@@ -16,7 +18,8 @@ import { listBucketsFromGraph } from './src/graph-inventory';
 import { scanLambdaFunctions } from './src/lambda-sampler';
 import { RegexClassifier } from './src/regex-classifier';
 import { MacieClassifier } from './src/macie-classifier';
-import { promoteClassification, type Classifier } from './src/classifier';
+import { type Classifier } from './src/classifier';
+import { EVENT_FINDINGS_SCOPE, FINDINGS_SCOPE, buildCoverage, buildFinding } from './src/graph';
 
 const logger = new Logger('dspm-scanner');
 
@@ -25,7 +28,12 @@ interface DspmEvent {
 }
 
 export type DspmPersist = (
-  mutations: { nodes: GraphNode[]; edges: GraphEdge[]; observedAt?: string },
+  mutations: {
+    nodes: GraphNode[];
+    edges: GraphEdge[];
+    observedAt?: string;
+    reconcile?: GraphReconcile;
+  },
   options?: { functionName?: string }
 ) => Promise<{ success: true; written: number; tombstoned?: number }>;
 
@@ -52,6 +60,8 @@ export interface DspmResult {
   errors: number;
   /** Buckets that are neither Macie-covered nor tagged for regex sampling. */
   uncoveredBuckets: number;
+  /** Findings and coverage vertices removed because a complete run no longer saw them. */
+  staleFindingsRemoved: number;
 }
 
 const MIN_TOKEN_LENGTH = 16;
@@ -139,41 +149,6 @@ async function bucketInventory(
   }
 }
 
-function buildFinding(
-  resourceArn: string,
-  result: NonNullable<Awaited<ReturnType<typeof scanBuckets>>[number]['result']>,
-  accountId: string | undefined
-): { node: GraphNode; edge: GraphEdge } {
-  const findingArn = `${resourceArn}/dspm-finding`;
-  const { classification, confidence } = promoteClassification(result);
-  const node: GraphNode = {
-    id: findingArn,
-    label: 'DataClassificationFinding',
-    observedAt: result.scannedAt,
-    properties: {
-      id: findingArn,
-      arn: findingArn,
-      account_id: accountId || '',
-      pii_types: JSON.stringify(result.piiTypes),
-      secret_count: result.secretCount,
-      sample_size: result.sampleSize,
-      skipped_kms: result.skippedKms,
-      confidence,
-      data_classification: classification,
-      data_class_source: 'scanner',
-      classifier: result.classifier,
-      scanned_at: result.scannedAt,
-    },
-  };
-  const edge: GraphEdge = {
-    from: findingArn,
-    to: resourceArn,
-    label: 'CLASSIFIES',
-    observedAt: result.scannedAt,
-  };
-  return { node, edge };
-}
-
 export async function runDspmScan(
   event: DspmEvent = {},
   dependencyOverrides: Partial<DspmDependencies> = {},
@@ -187,6 +162,8 @@ export async function runDspmScan(
   const scanMode = environment.DSPM_SCAN_MODE || 'tagged-only';
   const macieEnabled = environment.MACIE_ENABLED === 'true';
   const budget = createScanBudget(environment);
+  const runId = randomUUID();
+  const startedAt = new Date().toISOString();
 
   const dependencies: DspmDependencies = {
     s3Client: dependencyOverrides.s3Client || new S3Client({ region }),
@@ -248,9 +225,21 @@ export async function runDspmScan(
 
   const nodes: GraphNode[] = [];
   const edges: GraphEdge[] = [];
+  const coverageNodes: GraphNode[] = [];
+  const coverageEdges: GraphEdge[] = [];
   const scanErrors: { bucketName: string; error: string }[] = [];
+  const checkedAt = new Date().toISOString();
 
   for (const result of scanResults) {
+    const coverage = buildCoverage(
+      { ...result, arn: result.bucketArn },
+      result.accountId || event.accountId,
+      runId,
+      checkedAt
+    );
+    coverageNodes.push(coverage.node);
+    coverageEdges.push(coverage.edge);
+
     if (result.error) {
       scanErrors.push({ bucketName: result.bucketName, error: result.error });
       logger.warn('Bucket scan failed', { bucket: result.bucketName, error: result.error });
@@ -262,22 +251,42 @@ export async function runDspmScan(
     const { node, edge } = buildFinding(
       result.bucketArn,
       result.result,
-      result.accountId || event.accountId
+      result.accountId || event.accountId,
+      runId
     );
     nodes.push(node);
     edges.push(edge);
   }
 
   let findingsWritten = 0;
-  if (nodes.length > 0) {
-    await dependencies.persist({ nodes, edges }, { functionName });
+  if (nodes.length + coverageNodes.length > 0) {
+    await dependencies.persist(
+      { nodes: [...nodes, ...coverageNodes], edges: [...edges, ...coverageEdges] },
+      { functionName }
+    );
     findingsWritten = nodes.length;
   }
 
   let lambdaErrors = 0;
+  let lambdaPersistFailed = false;
   const lambdaNodes: GraphNode[] = [];
   const lambdaEdges: GraphEdge[] = [];
   for (const result of lambdaResults) {
+    const coverage = buildCoverage(
+      {
+        arn: result.functionArn,
+        engine: 'regex',
+        ...(result.error
+          ? { error: result.error, errorType: 'other' as const, failedEngine: 'regex' as const }
+          : {}),
+      },
+      event.accountId,
+      runId,
+      checkedAt
+    );
+    lambdaNodes.push(coverage.node);
+    lambdaEdges.push(coverage.edge);
+
     if (result.error) {
       lambdaErrors += 1;
       logger.warn('Lambda env scan failed', { function: result.functionName, error: result.error });
@@ -285,7 +294,7 @@ export async function runDspmScan(
     }
     if (!result.result || result.result.piiTypes.length === 0) continue;
 
-    const { node, edge } = buildFinding(result.functionArn, result.result, event.accountId);
+    const { node, edge } = buildFinding(result.functionArn, result.result, event.accountId, runId);
     lambdaNodes.push(node);
     lambdaEdges.push(edge);
   }
@@ -293,11 +302,14 @@ export async function runDspmScan(
   if (lambdaNodes.length > 0) {
     try {
       await dependencies.persist({ nodes: lambdaNodes, edges: lambdaEdges }, { functionName });
-      findingsWritten += lambdaNodes.length;
+      findingsWritten += lambdaNodes.filter(
+        (node) => node.label === 'DataClassificationFinding'
+      ).length;
     } catch (e) {
       // Lambda env findings degrade to a warning so an uncollected function
       // vertex (missing CLASSIFIES endpoint) cannot fail the whole scan.
       lambdaErrors += 1;
+      lambdaPersistFailed = true;
       logger.warn('Lambda env findings persist failed', {
         findings: lambdaNodes.length,
         error: e instanceof Error ? e.message : String(e),
@@ -321,6 +333,24 @@ export async function runDspmScan(
     throw new Error(message);
   }
 
+  // Only a run that saw everything may remove what it did not see: sampling
+  // cut short by the budget, or a failed lambda persist, would otherwise drop
+  // live findings. Bucket failures already threw above.
+  let staleFindingsRemoved = 0;
+  if (scanMode !== 'off' && !budgetExceeded(budget) && !lambdaPersistFailed) {
+    const reconciled = await dependencies.persist(
+      {
+        nodes: [],
+        edges: [],
+        reconcile: { scope: FINDINGS_SCOPE, runId, observedAt: startedAt },
+      },
+      { functionName }
+    );
+    staleFindingsRemoved = reconciled.tombstoned ?? 0;
+  } else {
+    logger.warn('DSPM scan incomplete; keeping earlier findings');
+  }
+
   logger.info(
     `DSPM scan complete: ${scanResults.length} buckets, ${lambdaResults.length} functions, ${findingsWritten} findings, ${lambdaErrors} lambda error(s)`
   );
@@ -331,6 +361,7 @@ export async function runDspmScan(
     findingsWritten,
     errors: lambdaErrors,
     uncoveredBuckets: uncovered.length,
+    staleFindingsRemoved,
   };
 }
 
@@ -359,6 +390,7 @@ export async function handleSqsEvent(
 
   const nodes: GraphNode[] = [];
   const edges: GraphEdge[] = [];
+  const runId = randomUUID();
   let objectsScanned = 0;
 
   if (scanMode === 'off') {
@@ -408,7 +440,13 @@ export async function handleSqsEvent(
       objectsScanned += 1;
       if (!result || result.piiTypes.length === 0) continue;
 
-      const { node, edge } = buildFinding(`arn:aws:s3:::${bucket}`, result, undefined);
+      const { node, edge } = buildFinding(
+        `arn:aws:s3:::${bucket}`,
+        result,
+        undefined,
+        runId,
+        EVENT_FINDINGS_SCOPE
+      );
       nodes.push(node);
       edges.push(edge);
     }

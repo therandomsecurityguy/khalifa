@@ -6,7 +6,14 @@ import {
   GetObjectCommand,
 } from '@aws-sdk/client-s3';
 import { appendAll } from '../../shared/arrays';
-import type { Classifier, ClassificationMatch, ClassificationResult } from './classifier';
+import {
+  matchLocation,
+  topLocations,
+  type Classifier,
+  type ClassificationMatch,
+  type ClassificationResult,
+  type MatchLocation,
+} from './classifier';
 import type { MacieScanner } from './macie-classifier';
 
 const MAX_OBJECTS_PER_BUCKET = 50;
@@ -25,7 +32,7 @@ export function createScanBudget(budgetMs: number, nowMs = Date.now()): ScanBudg
   return { deadlineAt: nowMs + budgetMs };
 }
 
-function budgetExceeded(budget?: ScanBudget): boolean {
+export function budgetExceeded(budget?: ScanBudget): boolean {
   return budget !== undefined && Date.now() >= budget.deadlineAt;
 }
 // Buckets opt in to content sampling with this tag; `tagged-only` samples nothing else.
@@ -178,6 +185,7 @@ async function scanBucket(
   let scanned = 0;
   let skippedKms = 0;
   const allMatches: ClassificationMatch[] = [];
+  const locations: Array<MatchLocation | null> = [];
 
   const listResponse = await s3Client.send(
     new ListObjectsV2Command({ Bucket: bucketName, MaxKeys: MAX_OBJECTS_PER_BUCKET })
@@ -206,11 +214,14 @@ async function scanBucket(
       }
 
       const content = body.slice(0, MAX_SAMPLE_SIZE_BYTES);
+      const objectMatches: ClassificationMatch[] = [];
       for (const classifier of classifiers) {
         if (budgetExceeded(budget)) break;
         const matches = await classifier.classify(content);
-        appendAll(allMatches, matches);
+        appendAll(objectMatches, matches);
       }
+      appendAll(allMatches, objectMatches);
+      locations.push(matchLocation(obj.Key, objectMatches));
 
       scanned++;
     } catch (e) {
@@ -222,7 +233,7 @@ async function scanBucket(
     }
   }
 
-  return aggregateResults(allMatches, scanned, skippedKms, classifiers);
+  return aggregateResults(allMatches, scanned, skippedKms, classifiers, undefined, locations);
 }
 
 const ContentRangeFormat = /bytes \d+-\d+\/(\d+)/;
@@ -281,7 +292,8 @@ export function aggregateResults(
   sampleSize: number,
   skippedKms: number,
   classifiers: Classifier[],
-  classifierName?: string
+  classifierName?: string,
+  locations: Array<MatchLocation | null> = []
 ): ClassificationResult {
   const byType = new Map<string, ClassificationMatch>();
   let secretCount = 0;
@@ -320,5 +332,6 @@ export function aggregateResults(
     confidence: maxConfidence,
     scannedAt: new Date().toISOString(),
     classifier: classifierName ?? classifiers.map((c) => c.name).join(','),
+    locations: topLocations(locations),
   };
 }

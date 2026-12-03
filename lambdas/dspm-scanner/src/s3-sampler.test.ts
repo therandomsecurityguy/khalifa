@@ -352,3 +352,39 @@ describe('scanBuckets Macie-primary routing', () => {
     expect(scanner.getFindingsForBucket).not.toHaveBeenCalled();
   });
 });
+
+describe('scanBuckets locations', () => {
+  it('attributes matches to object keys, dropping keys with unsafe characters', async () => {
+    const classifier: Classifier = {
+      name: 'capture',
+      classify: jest.fn(async () => [{ piiType: 'email' as const, count: 2, confidence: 0.9 }]),
+    };
+    const s3Client = {
+      send: jest.fn(async (command: { constructor: { name: string } }) => {
+        if (command.constructor.name === 'ListBucketsCommand') {
+          return { Buckets: [{ Name: 'keys-bucket' }] };
+        }
+        if (command.constructor.name === 'ListObjectsV2Command') {
+          return {
+            Contents: [
+              { Key: 'a/contact.csv', Size: 10 },
+              { Key: 'hidden\u202Egnp.exe', Size: 10 },
+              { Key: 'b/notes.txt', Size: 10 },
+            ],
+          };
+        }
+        if (command.constructor.name === 'GetObjectCommand') {
+          return { Body: { transformToString: jest.fn().mockResolvedValue('email@example.com') } };
+        }
+        throw new Error(`Unexpected command: ${command.constructor.name}`);
+      }),
+    } as unknown as S3Client;
+
+    const results = await scanBuckets(s3Client, [classifier], 'all');
+
+    expect(results[0].result?.locations).toEqual([
+      { ref: 'a/contact.csv', piiTypes: ['email'], count: 2 },
+      { ref: 'b/notes.txt', piiTypes: ['email'], count: 2 },
+    ]);
+  });
+});

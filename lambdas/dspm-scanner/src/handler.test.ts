@@ -64,11 +64,12 @@ describe('DSPM handler persistence', () => {
   });
 
   test('uses the HTTP transport when GRAPH_WRITER_URL and token are set', async () => {
-    const fetchMock = jest
-      .fn()
-      .mockResolvedValue(
-        new Response(JSON.stringify({ success: true, written: 2 }), { status: 200 })
-      );
+    const fetchMock = jest.fn().mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ success: true, written: 2, tombstoned: 0 }), {
+          status: 200,
+        })
+    );
     const originalFetch = global.fetch;
     global.fetch = fetchMock as unknown as typeof fetch;
     try {
@@ -81,12 +82,17 @@ describe('DSPM handler persistence', () => {
         GRAPH_WRITER_TOKEN: 'a-super-secret-graph-writer-token',
       });
       expect(deps.persist).not.toHaveBeenCalled();
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      // The findings + coverage write, then the complete run's reconcile.
+      expect(fetchMock).toHaveBeenCalledTimes(2);
       const [url, init] = fetchMock.mock.calls[0];
       expect(String(url)).toBe('http://graph-writer:8080/mutations');
       expect((init as { headers: Record<string, string> }).headers.authorization).toBe(
         'Bearer a-super-secret-graph-writer-token'
       );
+      const [, reconcileInit] = fetchMock.mock.calls[1];
+      expect(JSON.parse((reconcileInit as { body: string }).body)).toMatchObject({
+        reconcile: { scope: 'dspm-findings' },
+      });
     } finally {
       global.fetch = originalFetch;
     }
@@ -114,6 +120,7 @@ describe('DSPM handler persistence', () => {
       findingsWritten: 1,
       errors: 0,
       uncoveredBuckets: 0,
+      staleFindingsRemoved: 0,
     });
     await runDspmScan({ accountId: '111122223333' }, deps, environment);
 
@@ -125,10 +132,17 @@ describe('DSPM handler persistence', () => {
       { deadlineAt: expect.any(Number) },
       undefined
     );
-    expect(deps.persist).toHaveBeenCalledTimes(2);
+    // Two runs: each writes findings + coverage, then reconciles.
+    expect(deps.persist).toHaveBeenCalledTimes(4);
+    const reconcileCalls = deps.persist.mock.calls.filter(([mutations]) => mutations.reconcile);
+    expect(reconcileCalls).toHaveLength(2);
+    expect(reconcileCalls[0][0].reconcile).toMatchObject({
+      scope: 'dspm-findings',
+      runId: expect.any(String),
+      observedAt: expect.any(String),
+    });
 
     const firstMutations = deps.persist.mock.calls[0][0];
-    const secondMutations = deps.persist.mock.calls[1][0];
     expect(firstMutations.nodes[0]).toMatchObject({
       id: 'arn:aws:s3:::sensitive-bucket/dspm-finding',
       label: 'DataClassificationFinding',
@@ -141,13 +155,17 @@ describe('DSPM handler persistence', () => {
       label: 'CLASSIFIES',
       observedAt: finding.result!.scannedAt,
     });
-    expect(secondMutations.nodes[0].id).toBe(firstMutations.nodes[0].id);
+    expect(firstMutations.nodes[1]).toMatchObject({
+      id: 'arn:aws:s3:::sensitive-bucket/dspm-coverage',
+      label: 'DataScanCoverage',
+      properties: { engine: 'regex' },
+    });
     expect(deps.persist.mock.calls[0][1]).toEqual({
       functionName: 'khalifa-graph-writer',
     });
   });
 
-  test('does not invoke the graph writer when there are no findings', async () => {
+  test('writes coverage but no findings when a bucket is clean', async () => {
     const deps = dependencies([
       {
         bucketArn: 'arn:aws:s3:::clean-bucket',
@@ -174,8 +192,14 @@ describe('DSPM handler persistence', () => {
       findingsWritten: 0,
       errors: 0,
       uncoveredBuckets: 0,
+      staleFindingsRemoved: 0,
     });
-    expect(deps.persist).not.toHaveBeenCalled();
+    // Coverage is still written, then the complete run reconciles.
+    expect(deps.persist).toHaveBeenCalledTimes(2);
+    const write = deps.persist.mock.calls[0][0];
+    expect(write.nodes.map((node: { label: string }) => node.label)).toEqual(['DataScanCoverage']);
+    expect(write.nodes[0].properties).toMatchObject({ engine: 'regex' });
+    expect(deps.persist.mock.calls[1][0].reconcile).toMatchObject({ scope: 'dspm-findings' });
   });
 
   test('persists successful findings before rejecting partial bucket failures', async () => {
@@ -307,12 +331,18 @@ describe('DSPM handler persistence', () => {
       findingsWritten: 1,
       errors: 0,
       uncoveredBuckets: 0,
+      staleFindingsRemoved: 0,
     });
 
     expect(deps.scanLambdas).toHaveBeenCalledWith(deps.lambdaClient, deps.classifiers);
-    expect(deps.persist).toHaveBeenCalledTimes(1);
+    // The lambda write (coverage + finding), then the reconcile.
+    expect(deps.persist).toHaveBeenCalledTimes(2);
     const mutations = deps.persist.mock.calls[0][0];
-    expect(mutationsNodes(mutations)[0]).toMatchObject({
+    expect(
+      mutationsNodes(mutations).find(
+        (node) => (node as { label: string }).label === 'DataClassificationFinding'
+      )
+    ).toMatchObject({
       id: 'arn:aws:lambda:us-west-2:111122223333:function:leaky-fn/dspm-finding',
       label: 'DataClassificationFinding',
       properties: {
@@ -320,11 +350,18 @@ describe('DSPM handler persistence', () => {
         sample_size: 3,
       },
     });
-    expect(mutationsEdges(mutations)[0]).toMatchObject({
+    expect(
+      mutationsEdges(mutations).find((edge) => (edge as { label: string }).label === 'CLASSIFIES')
+    ).toMatchObject({
       from: 'arn:aws:lambda:us-west-2:111122223333:function:leaky-fn/dspm-finding',
       to: 'arn:aws:lambda:us-west-2:111122223333:function:leaky-fn',
       label: 'CLASSIFIES',
     });
+    expect(
+      mutationsNodes(mutations).find(
+        (node) => (node as { label: string }).label === 'DataScanCoverage'
+      )
+    ).toMatchObject({ properties: { engine: 'regex' } });
   });
 
   test('counts lambda findings but warns when the persist fails on missing endpoints', async () => {
@@ -353,7 +390,10 @@ describe('DSPM handler persistence', () => {
       findingsWritten: 0,
       errors: 1,
       uncoveredBuckets: 0,
+      staleFindingsRemoved: 0,
     });
+    // The failed persist keeps the earlier findings: no reconcile call.
+    expect(deps.persist).toHaveBeenCalledTimes(1);
   });
 
   test('writes both bucket and lambda findings when both scans produce them', async () => {
@@ -379,8 +419,10 @@ describe('DSPM handler persistence', () => {
       findingsWritten: 2,
       errors: 0,
       uncoveredBuckets: 0,
+      staleFindingsRemoved: 0,
     });
-    expect(deps.persist).toHaveBeenCalledTimes(2);
+    // Bucket write, lambda write, reconcile.
+    expect(deps.persist).toHaveBeenCalledTimes(3);
   });
 
   test('lambda scan errors are counted in errors without failing the scan', async () => {
@@ -402,8 +444,15 @@ describe('DSPM handler persistence', () => {
       findingsWritten: 0,
       errors: 1,
       uncoveredBuckets: 0,
+      staleFindingsRemoved: 0,
     });
-    expect(deps.persist).not.toHaveBeenCalled();
+    // The function's failure is recorded as coverage, then the run reconciles.
+    expect(deps.persist).toHaveBeenCalledTimes(2);
+    expect(deps.persist.mock.calls[0][0].nodes[0].properties).toMatchObject({
+      engine: 'failed',
+      error_type: 'other',
+      failed_engine: 'regex',
+    });
   });
 });
 
