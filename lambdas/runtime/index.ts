@@ -29,6 +29,8 @@ import {
 } from '../flow-log-analyzer';
 import { validateObservationDays } from '../flow-log-analyzer/src/queries';
 import { importThreatIntel, parseS3Uri, validateTtlDays } from '../threat-intel-import';
+import { runThreatIntel } from '../threat-intel';
+import { runVulnerabilityIntel } from '../vulnerability-intel';
 import { recomputeMinIntervalSeconds, runRecomputeWorker } from '../recompute-worker';
 import { runDetectionIngress } from '../detection-ingress';
 import { runTargetedRerun, targetedRerunMinIntervalSeconds } from '../targeted-rerun';
@@ -45,6 +47,8 @@ export type RuntimeCommand =
   | 'cloudtrail-analyzer'
   | 'flow-log-analyzer'
   | 'threat-intel-import'
+  | 'threat-intel'
+  | 'vulnerability-intel'
   | 'recompute-worker'
   | 'detection-ingress'
   | 'targeted-rerun'
@@ -63,6 +67,8 @@ interface RuntimeDependencies {
   analyzeCloudTrail?: typeof analyzeCloudTrail;
   analyzeFlowLogs?: typeof analyzeFlowLogs;
   importThreatIntel?: typeof importThreatIntel;
+  runThreatIntel?: typeof runThreatIntel;
+  runVulnerabilityIntel?: typeof runVulnerabilityIntel;
   runRecomputeWorker?: typeof runRecomputeWorker;
   runDetectionIngress?: typeof runDetectionIngress;
   runTargetedRerun?: typeof runTargetedRerun;
@@ -85,6 +91,8 @@ const commands = new Set<RuntimeCommand>([
   'cloudtrail-analyzer',
   'flow-log-analyzer',
   'threat-intel-import',
+  'threat-intel',
+  'vulnerability-intel',
   'recompute-worker',
   'detection-ingress',
   'targeted-rerun',
@@ -105,6 +113,8 @@ Commands:
   cloudtrail-analyzer      Query org CloudTrail usage into AccessAnalyzerCache
   flow-log-analyzer        Aggregate VPC flow logs into TrafficObservations
   threat-intel-import      Import customer threat-intel lists into ThreatIndicators
+  threat-intel             Import the IP threat-intel feed (Feodo Tracker C2) into ThreatIndicators
+  vulnerability-intel      Import the CISA KEV catalog into ThreatIndicators
   recompute-worker         Drain the recompute queue and re-run policy evaluation
   detection-ingress        Drain the detection-ingress queue (Security Hub findings shadow mode)
   targeted-rerun           Drain the targeted re-run queue and run the named risk rules
@@ -301,6 +311,22 @@ export function validateRuntime(command: RuntimeCommand, environment: NodeJS.Pro
     if (ipList) parseS3Uri(ipList);
     if (accountList) parseS3Uri(accountList);
     validateTtlDays(environment.THREAT_INTEL_TTL_DAYS ?? '90');
+    return;
+  }
+  if (command === 'threat-intel') {
+    required(environment, 'AWS_REGION');
+    required(environment, 'THREAT_INDICATORS_TABLE');
+    if (environment.THREAT_INTEL_FEED_URL?.trim()) {
+      requiredUrl(environment, 'THREAT_INTEL_FEED_URL');
+    }
+    return;
+  }
+  if (command === 'vulnerability-intel') {
+    required(environment, 'AWS_REGION');
+    required(environment, 'THREAT_INDICATORS_TABLE');
+    if (environment.KEV_FEED_URL?.trim()) {
+      requiredUrl(environment, 'KEV_FEED_URL');
+    }
     return;
   }
   if (command === 'cloudtrail-analyzer') {
@@ -754,6 +780,16 @@ export async function runCommand(
       environment
     );
     logger.info('Threat-intel import complete', summary);
+  } else if (command === 'threat-intel') {
+    const summary = await (dependencies.runThreatIntel || runThreatIntel)({}, {}, environment);
+    logger.info('Threat-intel feed import complete', summary);
+  } else if (command === 'vulnerability-intel') {
+    const summary = await (dependencies.runVulnerabilityIntel || runVulnerabilityIntel)(
+      {},
+      {},
+      environment
+    );
+    logger.info('Vulnerability intel refresh complete', summary);
   } else if (command === 'recompute-worker') {
     const summary = await (dependencies.runRecomputeWorker || runRecomputeWorker)(environment, {
       signal,

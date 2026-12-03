@@ -264,6 +264,28 @@ variable "threat_intel_ttl_days" {
   }
 }
 
+variable "threat_intel_feed_url" {
+  description = "HTTPS URL of the scheduled IP threat-intel feed; empty uses the Feodo Tracker C2 blocklist."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.threat_intel_feed_url == "" || can(regex("^https://", var.threat_intel_feed_url))
+    error_message = "threat_intel_feed_url must be empty or an https URL."
+  }
+}
+
+variable "kev_feed_url" {
+  description = "HTTPS URL of the CISA KEV catalog or a mirror; empty uses the CISA URL."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.kev_feed_url == "" || can(regex("^https://", var.kev_feed_url))
+    error_message = "kev_feed_url must be empty or an https URL."
+  }
+}
+
 variable "flow_logs_bucket" {
   description = "S3 bucket that receives VPC flow logs. Empty leaves the flow-log analyzer unconfigured. Requires cloudtrail_logs_bucket too: the analyzer reuses the CloudTrail Athena database and workgroup."
   type        = string

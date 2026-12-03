@@ -108,6 +108,8 @@ output "helm_values" {
       threatIntelIpListS3Uri      = var.threat_intel_ip_list_s3_uri
       threatIntelAccountListS3Uri = var.threat_intel_account_list_s3_uri
       threatIntelTtlDays          = var.threat_intel_ttl_days
+      threatIntelFeedUrl          = var.threat_intel_feed_url
+      kevFeedUrl                  = var.kev_feed_url
       leastPrivilegeTable         = aws_dynamodb_table.least_privilege.name
       aiUseCasesTable             = aws_dynamodb_table.ai_use_cases.name
       serviceTokensTable          = aws_dynamodb_table.service_tokens.name
@@ -193,6 +195,8 @@ output "helm_values" {
               "compliance",
               "cloudtrail-analyzer",
               "dspm-scanner",
+              "threat-intel",
+              "vulnerability-intel",
               "policy-evaluator",
               "least-privilege-sweep",
               "detection-ingress",

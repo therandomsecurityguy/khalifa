@@ -131,6 +131,8 @@ Collection and compliance share the rule-runner image. Command selects the entry
 | `compliance`             | CronJob    | `NEPTUNE_ENDPOINT`, `COMPLIANCE_EVIDENCE_TABLE`, `COMPLIANCE_REPORTS_TABLE`                                             | Job retry                                                                    |
 | `cloudtrail-analyzer`    | CronJob    | `ATHENA_DATABASE`, `ATHENA_WORKGROUP`, `ATHENA_RESULTS_S3_LOCATION`, `ACCESS_ANALYZER_TABLE`, `BEHAVIOR_BASELINE_TABLE` | Job retry                                                                    |
 | `risk`                   | CronJob    | `NEPTUNE_ENDPOINT`                                                                                                      | Job retry                                                                    |
+| `threat-intel`           | CronJob    | `AWS_REGION`, `THREAT_INDICATORS_TABLE`                                                                                 | Job retry                                                                    |
+| `vulnerability-intel`    | CronJob    | `AWS_REGION`, `THREAT_INDICATORS_TABLE`                                                                                 | Job retry                                                                    |
 
 `COLLECTION_CONCURRENCY` is capped at 20. Every command supports `--check`. Workers drain on `SIGINT` / `SIGTERM`. Graph-writer mutations need a bearer token; NetworkPolicy allows collector pods only.
 
@@ -168,6 +170,8 @@ EKS uses [`deploy/helm/khalifa/values.yaml`](deploy/helm/khalifa/values.yaml). T
 | `BEHAVIOR_BASELINE_TABLE`                     | Stored per-principal behavior baselines for the analyzer's UEBA deviation scoring                                                                         | `BehaviorBaselines`             |
 | `TRAFFIC_OBSERVATIONS_TABLE`                  | Observed-traffic cache for the EC2 collector (empty disables the read)                                                                                    | `TrafficObservations`           |
 | `THREAT_INDICATORS_TABLE`                     | Threat-intel indicators read by the rule runner                                                                                                           | `ThreatIndicators`              |
+| `THREAT_INTEL_FEED_URL`                       | HTTPS feed for the scheduled IP indicators; empty uses the Feodo Tracker C2 blocklist                                                                     | Feodo Tracker                   |
+| `KEV_FEED_URL`                                | HTTPS mirror for the CISA KEV catalog; empty uses the CISA URL                                                                                            | CISA                            |
 | `SERVICE_TOKENS_TABLE`                        | DynamoDB table holding service-token metadata and secret hashes                                                                                           | `ServiceTokens`                 |
 | `RISK_REGISTER_TABLE`                         | DynamoDB table holding the risk register                                                                                                                  | `RiskRegister`                  |
 | `VENDOR_REGISTER_TABLE`                       | DynamoDB table holding the vendor register                                                                                                                | `VendorRegister`                |

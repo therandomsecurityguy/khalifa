@@ -531,6 +531,13 @@ run "cloudtrail_athena" {
 
   assert {
     condition = (
+      output.helm_values.config.threatIntelFeedUrl == "" && output.helm_values.config.kevFeedUrl == ""
+    )
+    error_message = "helm_values must carry the scheduled feed URL overrides."
+  }
+
+  assert {
+    condition = (
       aws_athena_workgroup.cloudtrail[0].configuration[0].enforce_workgroup_configuration &&
       aws_athena_workgroup.cloudtrail[0].configuration[0].result_configuration[0].encryption_configuration[0].encryption_option == "SSE_KMS" &&
       aws_athena_workgroup.cloudtrail[0].configuration[0].result_configuration[0].output_location == "s3://example-khalifa-athena-results/results/"

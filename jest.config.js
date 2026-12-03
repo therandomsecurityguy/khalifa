@@ -98,6 +98,22 @@ module.exports = {
       modulePathIgnorePatterns: ['<rootDir>/dist/', '<rootDir>/node_modules/'],
     },
     {
+      displayName: 'threat-intel',
+      rootDir: '<rootDir>/lambdas/threat-intel',
+      preset: 'ts-jest',
+      testEnvironment: 'node',
+      testMatch: ['<rootDir>/**/*.test.ts'],
+      modulePathIgnorePatterns: ['<rootDir>/dist/', '<rootDir>/node_modules/'],
+    },
+    {
+      displayName: 'vulnerability-intel',
+      rootDir: '<rootDir>/lambdas/vulnerability-intel',
+      preset: 'ts-jest',
+      testEnvironment: 'node',
+      testMatch: ['<rootDir>/**/*.test.ts'],
+      modulePathIgnorePatterns: ['<rootDir>/dist/', '<rootDir>/node_modules/'],
+    },
+    {
       displayName: 'flow-log-analyzer',
       rootDir: '<rootDir>/lambdas/flow-log-analyzer',
       preset: 'ts-jest',
