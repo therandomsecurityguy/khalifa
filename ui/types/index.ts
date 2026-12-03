@@ -942,6 +942,111 @@ export interface SecretInventoryItem {
   }>;
 }
 
+// Data security: data types and counts only; matched values are never returned.
+export type DataCategory = 'secrets' | 'prompts' | 'ai' | 'pci' | 'financial' | 'pii' | 'phi';
+export type DataFramework = 'PCI DSS' | 'GDPR' | 'CCPA' | 'GLBA' | 'HIPAA';
+export type DataClassification = 'public' | 'internal' | 'restricted' | 'secret';
+
+export interface DataSecurityFinding {
+  dataTypes: string[];
+  secretCount: number;
+  sampleSize: number;
+  skippedKms: number;
+  confidence: number;
+  classification: DataClassification | null;
+  engine: 'macie' | 'regex' | null;
+  scannedAt: string | null;
+}
+
+export interface DataSecurityAsset {
+  id: string;
+  type: string;
+  name: string;
+  accountId: string;
+  env: string | null;
+  isPublic: boolean | null;
+  encrypted: boolean | null;
+  tagClassification: DataClassification | null;
+  finding: DataSecurityFinding | null;
+  scannedBy: DataScanEngine | null;
+}
+
+export type DataScanEngine = 'macie' | 'regex' | 'none' | 'failed';
+
+export type DataScanErrorType =
+  'throttled' | 'access-denied' | 'not-found' | 'invalid-request' | 'other';
+
+export interface DataScanCoverageItem {
+  id: string;
+  name: string;
+  accountId: string;
+  errorType?: DataScanErrorType;
+}
+
+export interface DataScanCoverageGroup {
+  count: number;
+  items: DataScanCoverageItem[];
+}
+
+export interface DataScanCoverage {
+  // Buckets on the latest scan, by how each was covered.
+  total: number;
+  counts: Record<DataScanEngine, number>;
+  checkedAt: string | null;
+  macie: { scanned: DataScanCoverageGroup; failed: DataScanCoverageGroup };
+  regex: {
+    scanned: DataScanCoverageGroup;
+    failed: DataScanCoverageGroup;
+    functions: DataScanCoverageGroup;
+  };
+  notScanned: DataScanCoverageGroup;
+  truncated: boolean;
+}
+
+export interface DataTypeInfo {
+  type: string;
+  category: DataCategory;
+  sensitivity: 'high' | 'medium';
+  frameworks: DataFramework[];
+}
+
+export interface DataTypeSummary extends DataTypeInfo {
+  assets: number;
+}
+
+export interface DataSecurityAlert {
+  id: string;
+  ruleId: string;
+  title: string;
+  severity: Severity;
+  riskScore: number;
+  assetName: string;
+  assetType: string;
+}
+
+export interface DataAssetDetail {
+  asset: DataSecurityAsset;
+  dataTypes: DataTypeInfo[];
+  stale: boolean;
+  tagGap: 'untagged' | 'under-classified' | null;
+  issues: DataSecurityAlert[];
+  issuesUnavailable: boolean;
+  readers: { items: SecretReader[]; truncated: boolean; unavailable: boolean } | null;
+  // Stored JSON of where the finding matched; read it with assetLocations.
+  locations: string | null;
+}
+
+export interface DataSecurity {
+  assets: DataSecurityAsset[];
+  dataTypes: DataTypeSummary[];
+  alerts: {
+    bySeverity: Record<Severity, number>;
+  };
+  coverage: DataScanCoverage;
+  truncated: boolean;
+  issuesUnavailable: boolean;
+}
+
 export interface SecretReaderCount {
   total: number;
   broad: number;
