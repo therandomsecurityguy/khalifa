@@ -431,6 +431,77 @@ export interface InvocationAnomaliesResponse {
   };
 }
 
+// The trust-center side of the compliance pages (GET /compliance/reconciliation/status).
+export type PublishedStatus = 'PASS' | 'FAIL' | 'EXCEPTION';
+
+export type TrustCenterState =
+  PublishedStatus | 'NOT_PUBLISHABLE' | 'NO_RESULT' | 'MANUAL' | 'NOT_EVALUATED' | 'NOT_APPLICABLE';
+
+export type PublishBlock =
+  'NOT_ALLOWLISTED' | 'NO_SECURITY_HUB_RESULT' | 'SECURITY_HUB_NO_DATA' | 'NOT_STABLE_LONG_ENOUGH';
+
+export interface FailingAccount {
+  accountId: string;
+  regions: string[];
+  findings: number;
+}
+
+export interface TrustCenterControl {
+  id: string;
+  source: 'CIS' | 'BASELINE';
+  title: string;
+  state: TrustCenterState;
+  currentStatus?: PublishedStatus | null;
+  khalifaStatus?: string | null;
+  disagreements?: number;
+  blockedBy?: PublishBlock[];
+  stableDays?: number;
+  failing?: FailingAccount[];
+  exceptionIds?: string[];
+}
+
+export interface TrustCenterRequirement {
+  framework: 'SOC2' | 'ISO27001';
+  requirement: string;
+  title: string;
+  section: string;
+  status: PublishedStatus | 'BLOCKED';
+  controls: TrustCenterControl[];
+}
+
+export interface ComplianceExceptionStatus {
+  id: string;
+  control: string;
+  requirement: string;
+  resource: string;
+  owner: string;
+  expiresOn: string;
+  state: 'ACTIVE' | 'EXPIRING_SOON' | 'EXPIRED' | 'UNUSED';
+  matchedFindings: number;
+}
+
+export interface ComplianceRegression {
+  requirement: string;
+  control: string;
+  accountId: string;
+  region: string;
+  resourceId: string | null;
+  reason: 'NEW_FAILURE' | 'EXCEPTION_EXPIRED';
+}
+
+export interface TrustCenterStatus {
+  status: 'OK' | 'STALE' | 'MISSING';
+  generatedAt: string | null;
+  baselineAvailable: boolean;
+  cis: TrustCenterControl[];
+  requirements: TrustCenterRequirement[];
+  exceptions: ComplianceExceptionStatus[];
+  regressionBaseline: string | null;
+  regressionCount: number;
+  regressions: ComplianceRegression[];
+  newlyFailing: string[];
+}
+
 export type AiUseCaseStatus = 'draft' | 'approved' | 'retired';
 export type AiAssessmentStatus = 'draft' | 'approved' | 'rejected';
 export type AiRiskTier = 'low' | 'medium' | 'high';

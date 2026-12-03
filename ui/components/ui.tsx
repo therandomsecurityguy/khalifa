@@ -43,6 +43,7 @@ export const TONES = {
   warning: 'bg-yellow-50 text-yellow-800',
   danger: 'bg-red-50 text-red-800',
   info: 'bg-blue-50 text-blue-800',
+  tooltip: 'bg-gray-900 text-white',
   navActive: 'bg-gray-900 text-white',
   navInactive: 'bg-sky-100 text-gray-700',
   primaryButton: 'bg-indigo-600 text-white',

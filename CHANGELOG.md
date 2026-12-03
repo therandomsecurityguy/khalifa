@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Trust-center status in the compliance UI
+
+### Added
+
+- **Trust-center view on the compliance pages** (the UI for `GET /compliance/reconciliation/status`): the overview shows published-passing/failing/exception counts, not-published totals, new failures since the last record, the regression table (CIS, control, account, region, resource, why — including `exception expired`), and the accepted-exceptions table with each entry's state (`ACTIVE` / `EXPIRING_SOON` / `EXPIRED` / `UNUSED`); a STALE/MISSING record states that nothing is published. Control pages gain a **Trust center** card: for CIS, the published state beside Security Hub's and Khalifa's statuses with the reason (not allowlisted, missing data, not stable long enough, failing accounts/regions, exceptions) and a "where it fails" detail; for SOC 2 and ISO 27001, every cited control's state with the same reasons. Reasons hover through a new accessible tooltip. Read-only and best-effort: a trust-center read failure leaves the rest of the page intact.
+
 ## [Unreleased] - CIS exceptions and regression detection
 
 ### Added
