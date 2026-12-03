@@ -2,11 +2,16 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { getControlDetails, isNotFound } from '@/lib/api';
+import { getControlDetails, getTrustCenterStatus, isNotFound } from '@/lib/api';
 import { useRequest } from '@/lib/use-request';
 import { frameworkLabel } from '@/lib/compliance';
 import { formatNodeLabel } from '@/lib/graph-labels';
 import { ErrorState, LoadingState, NotFoundState } from '@/components/states';
+import {
+  CisTrustCenterCard,
+  MappedTrustCenterCard,
+  isTrustCenterFramework,
+} from '@/components/trust-center';
 import {
   Badge,
   Card,
@@ -28,6 +33,13 @@ export default function ControlDetailPage() {
     (signal) => getControlDetails(framework, controlId, { signal }),
     [framework, controlId]
   );
+  // Best effort: the trust-center card is left out if the status can't be read.
+  const trustCenter = useRequest(
+    (signal) =>
+      isTrustCenterFramework(framework) ? getTrustCenterStatus({ signal }) : Promise.resolve(null),
+    [framework]
+  );
+  const trustData = trustCenter.status === 'success' ? trustCenter.data : null;
   const back = {
     backHref: `/compliance/${framework}`,
     backLabel: `← ${frameworkLabel(framework)}`,
@@ -242,6 +254,16 @@ export default function ControlDetailPage() {
           </div>
 
           <div className="space-y-6">
+            {trustData &&
+              (framework === 'CIS_AWS_FOUNDATIONS' ? (
+                <CisTrustCenterCard control={trustData.cis.find((c) => c.id === detail.id)} />
+              ) : (
+                <MappedTrustCenterCard
+                  requirement={trustData.requirements.find(
+                    (r) => r.framework === framework && r.requirement === detail.id
+                  )}
+                />
+              ))}
             <Card title="Control metadata">
               <dl className="divide-y divide-gray-200">
                 <div className="flex justify-between gap-3 py-3 first:pt-0">

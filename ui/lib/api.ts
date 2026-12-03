@@ -36,6 +36,7 @@ import type {
   SeverityStatusCounts,
   ShadowAiResponse,
   InvocationAnomaliesResponse,
+  TrustCenterStatus,
   AiUseCase,
   AiUseCaseCoverage,
   RiskRegisterEntry,
@@ -875,6 +876,10 @@ export function getFrameworks(
   options: RequestOptions = {}
 ): Promise<{ frameworks: ComplianceFrameworkSummary[] }> {
   return request('/compliance/frameworks', options);
+}
+
+export function getTrustCenterStatus(options: RequestOptions = {}): Promise<TrustCenterStatus> {
+  return request('/compliance/reconciliation/status', options);
 }
 
 export function getFrameworkSummary(

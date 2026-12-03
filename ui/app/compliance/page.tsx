@@ -1,11 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { assessmentCounts, formatTimestamp, getFrameworks } from '@/lib/api';
+import { assessmentCounts, formatTimestamp, getFrameworks, getTrustCenterStatus } from '@/lib/api';
 import type { ComplianceFrameworkSummary } from '@/lib/api';
 import { useRequest } from '@/lib/use-request';
 import { FRAMEWORKS, frameworkLabel } from '@/lib/compliance';
 import { EmptyState, ErrorState, LoadingState } from '@/components/states';
+import { TrustCenterSummary } from '@/components/trust-center';
 import { Card, LINK, PageBody, PageHeader, SummaryTile } from '@/components/ui';
 
 function FrameworkCard({ framework }: { framework: ComplianceFrameworkSummary }) {
@@ -79,6 +80,7 @@ function FrameworkCard({ framework }: { framework: ComplianceFrameworkSummary })
 
 export default function CompliancePage() {
   const frameworks = useRequest((signal) => getFrameworks({ signal }), []);
+  const trustCenter = useRequest((signal) => getTrustCenterStatus({ signal }), []);
 
   return (
     <>
@@ -87,6 +89,15 @@ export default function CompliancePage() {
         description="Monitor the CIS AWS Foundations Benchmark and the Khalifa baseline"
       />
       <PageBody>
+        <div className="mb-8" aria-busy={trustCenter.status === 'loading'}>
+          {trustCenter.status === 'error' ? (
+            <ErrorState error={trustCenter.error} onRetry={trustCenter.reload} />
+          ) : trustCenter.status === 'success' ? (
+            <TrustCenterSummary data={trustCenter.data} />
+          ) : (
+            <LoadingState label="Loading trust center status…" />
+          )}
+        </div>
         {frameworks.status === 'error' ? (
           <ErrorState error={frameworks.error} onRetry={frameworks.reload} />
         ) : frameworks.status !== 'success' ? (

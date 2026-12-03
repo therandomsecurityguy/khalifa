@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react';
-import { getControlDetails, type ComplianceControlDetail } from '@/lib/api';
+import { render, screen, within } from '@testing-library/react';
+import { getControlDetails, getTrustCenterStatus, type ComplianceControlDetail } from '@/lib/api';
+import { trustCenterStatus } from '@/components/trust-center.fixture';
 import ControlDetailPage from './page';
 
 jest.mock('next/navigation', () => ({
@@ -8,9 +9,11 @@ jest.mock('next/navigation', () => ({
 jest.mock('@/lib/api', () => ({
   ...jest.requireActual('@/lib/api'),
   getControlDetails: jest.fn(),
+  getTrustCenterStatus: jest.fn(),
 }));
 
 const mocked = getControlDetails as jest.MockedFunction<typeof getControlDetails>;
+const mockedTrust = getTrustCenterStatus as jest.MockedFunction<typeof getTrustCenterStatus>;
 
 function detail(overrides: Partial<ComplianceControlDetail> = {}): ComplianceControlDetail {
   return {
@@ -32,7 +35,23 @@ function detail(overrides: Partial<ComplianceControlDetail> = {}): ComplianceCon
 }
 
 describe('ControlDetailPage mapped frameworks', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockedTrust.mockResolvedValue(trustCenterStatus());
+  });
+
+  it('shows the trust-center state of every cited control', async () => {
+    mocked.mockResolvedValue(detail({ id: 'CC6.6' }));
+    render(<ControlDetailPage />);
+
+    const controls = await screen.findAllByTestId('trust-center-control');
+    expect(controls).toHaveLength(2);
+    expect(
+      within(controls[0]).getByText(
+        'not on the publish allowlist; failing now; fails in 1 account(s), 4 finding(s)'
+      )
+    ).toBeInTheDocument();
+  });
 
   it('links a mapped requirement to the canonical controls that evidence it', async () => {
     mocked.mockResolvedValue(
