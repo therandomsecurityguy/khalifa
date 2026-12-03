@@ -2756,7 +2756,10 @@ export async function collectSecrets(
 
   try {
     const secrets = await collectPaginated(
-      (token) => secretsManagerClient.send(new ListSecretsCommand({ NextToken: token })),
+      (token) =>
+        secretsManagerClient.send(
+          new ListSecretsCommand({ NextToken: token, IncludePlannedDeletion: true })
+        ),
       (page) => page.SecretList,
       (page) => page.NextToken
     );
@@ -2767,19 +2770,27 @@ export async function collectSecrets(
         // which would also stop cleanup for the whole account.
         let desc: typeof secret = secret;
         let restricted = false;
-        try {
-          desc = await secretsManagerClient.send(
-            new DescribeSecretCommand({ SecretId: secret.ARN || secret.Name })
-          );
-        } catch (e) {
-          if (!isNamedError(e, 'AccessDeniedException')) throw e;
-          restricted = true;
+        // Scheduled for deletion: it can't be read, and calls on it could fail
+        // the stage, so it is recorded from its ListSecrets entry alone.
+        const deletedDate =
+          secret.DeletedDate instanceof Date && !Number.isNaN(secret.DeletedDate.getTime())
+            ? secret.DeletedDate
+            : undefined;
+        if (!deletedDate) {
+          try {
+            desc = await secretsManagerClient.send(
+              new DescribeSecretCommand({ SecretId: secret.ARN || secret.Name })
+            );
+          } catch (e) {
+            if (!isNamedError(e, 'AccessDeniedException')) throw e;
+            restricted = true;
+          }
         }
         const secretArn =
           desc.ARN || `arn:aws:secretsmanager:${region}:${accountId}:secret:${secret.Name}`;
 
         let policy: { ResourcePolicy?: string } = {};
-        if (!restricted) {
+        if (!restricted && !deletedDate) {
           try {
             policy = await secretsManagerClient.send(
               new GetResourcePolicyCommand({ SecretId: desc.ARN || secret.Name })
@@ -2798,7 +2809,12 @@ export async function collectSecrets(
         }
 
         const rotationSource = rotationSourceProperties(desc);
-        const clearedSecretProperties = [...rotationSource.cleared];
+        // A restored secret must lose the pending-deletion mark, or the rules
+        // would keep skipping it. A still-deleted secret clears nothing: its
+        // last-known rotation fields stay as they were.
+        const clearedSecretProperties = deletedDate
+          ? []
+          : ['deleted_date', ...rotationSource.cleared];
         nodes.push({
           id: secretArn,
           label: 'Secret',
@@ -2819,6 +2835,7 @@ export async function collectSecrets(
             secret_type: secret.Name?.includes('rds') ? 'database' : 'other',
             ...rotationSource.properties,
             collection_restricted: restricted,
+            deleted_date: deletedDate?.toISOString(),
           },
           // Turning rotation off must clear what it used to point at.
           ...(clearedSecretProperties.length ? { clearProperties: clearedSecretProperties } : {}),

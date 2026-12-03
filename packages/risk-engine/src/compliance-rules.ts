@@ -1,5 +1,6 @@
 import type { ComplianceControlStatus, ComplianceEvidence } from './compliance-types';
 import { ADMIN_PORT_RANGE_PREDICATE } from './admin-ports';
+import { NOT_PENDING_DELETION } from './pending-deletion';
 
 export interface ComplianceRuleEvaluator {
   controlId: string;
@@ -1663,7 +1664,7 @@ export const complianceRuleEvaluators: ComplianceRuleEvaluator[] = [
       // revisiting a vertex, which is what keeps a cyclic graph terminating.
       const query = `
         g.V().hasLabel('Internet')
-          .repeat(outE().inV().simplePath())
+          .repeat(outE().inV().${NOT_PENDING_DELETION}.simplePath())
           .until(or(has('crown_jewel', true), loops().is(4)))
           .has('crown_jewel', true)
           .dedup()

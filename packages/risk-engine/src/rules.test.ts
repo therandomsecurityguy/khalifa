@@ -228,6 +228,12 @@ describe('Rule gremlin queries', () => {
     );
   });
 
+  test('skips secrets pending deletion as path hops and share targets', () => {
+    for (const id of ['RULE-005', 'RULE-010', 'RULE-032', 'RULE-033']) {
+      expect(getRuleById(id)?.gremlinQueryTemplate).toContain("hasNot('deleted_date')");
+    }
+  });
+
   test('rules should not reference non-existent edges', () => {
     for (const rule of riskRules) {
       expect(rule.gremlinQueryTemplate).not.toContain('ALLOWS_ACCESS_TO');

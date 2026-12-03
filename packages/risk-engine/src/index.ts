@@ -10,6 +10,7 @@ export type { NeptuneEndpoint, NeptuneQueryOptions } from './neptune-client';
 export { riskRules, getEnabledRules, getRuleById } from './rules';
 export { RiskRuleRunner } from './runner';
 export { effectivePermissionId } from './graph-ids';
+export { PENDING_DELETION_PROPERTY } from './pending-deletion';
 export { deriveMappedReport } from './compliance-engine';
 export {
   ALL_FRAMEWORKS,

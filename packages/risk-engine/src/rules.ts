@@ -1,5 +1,6 @@
 import type { RiskRule, RiskFactor } from './types';
 import { ADMIN_PORT_RANGE_PREDICATE } from './admin-ports';
+import { NOT_PENDING_DELETION } from './pending-deletion';
 
 // Weights mirror FACTOR_WEIGHTS in scoring.ts and sum to 1.0. CVSS was
 // removed: no vulnerability source feeds this system (RULE-003 is disabled
@@ -162,7 +163,7 @@ export const riskRules: RiskRule[] = [
     gremlinQueryTemplate: `
       g.V().hasLabel('Internet')
         .as('start')
-        .repeat(outE().inV().simplePath())
+        .repeat(outE().inV().${NOT_PENDING_DELETION}.simplePath())
         .until(or(has('crown_jewel', true), loops().is(4)))
         .has('crown_jewel', true)
         .as('target')
@@ -295,7 +296,7 @@ export const riskRules: RiskRule[] = [
     severityHint: 'high',
     riskFactors: [...baseRiskFactors],
     gremlinQueryTemplate: `
-      g.V().hasLabel('Secret')
+      g.V().hasLabel('Secret').${NOT_PENDING_DELETION}
         .as('secret')
         ${SECRET_SHARE_PATH}
         .or(${SHARES_OUTSIDE})
@@ -824,7 +825,7 @@ export const riskRules: RiskRule[] = [
     maxSeverity: 'medium',
     riskFactors: [...baseRiskFactors],
     gremlinQueryTemplate: `
-      g.V().hasLabel('Secret').has('env', 'prod')
+      g.V().hasLabel('Secret').has('env', 'prod').${NOT_PENDING_DELETION}
         .as('secret')
         .not(identity()${SECRET_SHARE_PATH}.or(${SHARES_OUTSIDE}))
         ${SECRET_SHARE_PATH}
@@ -848,7 +849,7 @@ export const riskRules: RiskRule[] = [
     maxSeverity: 'low',
     riskFactors: [...baseRiskFactors],
     gremlinQueryTemplate: `
-      g.V().hasLabel('Secret')
+      g.V().hasLabel('Secret').${NOT_PENDING_DELETION}
         .as('secret')
         .not(identity()${SECRET_SHARE_PATH}.or(${SHARES_OUTSIDE}))
         .not(has('env', 'prod')${SECRET_SHARE_PATH}.or(${SHARES_NON_PROD}))

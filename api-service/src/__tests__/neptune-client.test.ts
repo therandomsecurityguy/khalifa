@@ -254,6 +254,38 @@ describe('API Neptune queries', () => {
     }
   });
 
+  it('excludes secrets pending deletion from attack-path hops', async () => {
+    const shared = runtime([[]]);
+    const graph = new NeptuneClient({ endpoint: 'cluster.example.com' }, { runtime: shared });
+
+    await graph.searchAttackPaths({ from: 'internet', to: 'crown', maxPathLength: 6, limit: 10 });
+
+    expect(String(shared.execute.mock.calls[0][0])).toContain('deleted_date');
+  });
+
+  it('excludes secrets pending deletion from reader-count matching', async () => {
+    const shared = runtime([
+      [
+        new Map<unknown, unknown>([
+          ['id', 'arn:aws:secretsmanager:us-west-2:111122223333:secret:app-AbCdEf'],
+          ['account', '111122223333'],
+        ]),
+      ],
+    ]);
+    const graph = new NeptuneClient({ endpoint: 'cluster.example.com' }, { runtime: shared });
+
+    await expect(graph.listSecretAccounts(10)).resolves.toEqual({
+      secrets: [
+        {
+          id: 'arn:aws:secretsmanager:us-west-2:111122223333:secret:app-AbCdEf',
+          accountId: '111122223333',
+        },
+      ],
+      truncated: false,
+    });
+    expect(String(shared.execute.mock.calls[0][0])).toContain('deleted_date');
+  });
+
   it('rejects non-traversal static queries', async () => {
     const shared = runtime([]);
     const graph = new NeptuneClient({ endpoint: 'cluster.example.com' }, { runtime: shared });

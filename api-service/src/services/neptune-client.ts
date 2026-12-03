@@ -1,5 +1,6 @@
 import {
   NeptuneRuntimeClient,
+  PENDING_DELETION_PROPERTY,
   effectivePermissionId,
   type NeptuneQueryOptions,
 } from '@khalifa/risk-engine';
@@ -218,6 +219,7 @@ export class NeptuneClient {
         .repeat(
           __.outE(...ACCESS_EDGES)
             .inV()
+            .hasNot(PENDING_DELETION_PROPERTY)
             // A Deny statement still has GRANTS edges in the graph; it is not a path.
             .or(__.not(__.hasLabel('IamPolicyStatement')), __.has('effect', 'Allow'))
             .simplePath()
@@ -573,6 +575,7 @@ export class NeptuneClient {
       g
         .V()
         .hasLabel('Secret')
+        .hasNot(PENDING_DELETION_PROPERTY)
         .order()
         .by(t.id)
         .limit(limit + 1)
