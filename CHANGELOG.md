@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Scheduled intel feeds (CISA KEV + Feodo C2)
+
+### Added
+
+- **Scheduled threat-intel feeds** (gap-plan tier-2 item #7): two EKS CronJobs import public intelligence into the same `ThreatIndicators` store the operator lists use, so the existing rule-runner matching (known-exploited CVE membership and IP matches on paths) picks them up with no new consumer. `threat-intel` fetches abuse.ch's Feodo Tracker C2 blocklist by default and writes its IPv4 indicators (45-day TTL); `vulnerability-intel` fetches CISA's Known Exploited Vulnerabilities catalog and writes its CVE ids as known-exploited membership (90-day TTL). Both are fail-closed — an empty, malformed, or all-invalid feed throws and writes nothing — and the feed URL comes only from deployment configuration (`THREAT_INTEL_FEED_URL` / `KEV_FEED_URL`, defaulting to the public feeds), never from an invocation event: a caller-supplied URL fetched server-side is an SSRF primitive. `threat-intel` ships active; `vulnerability-intel` ships suspended so the scoring change is opted into. Both run as the rule-runner service account, which already owns the table (no IAM change), and runtime commands `threat-intel`/`vulnerability-intel` run the same code as the Lambda handlers.
+
 ## [Unreleased] - Pending-deletion secret guard
 
 ### Added

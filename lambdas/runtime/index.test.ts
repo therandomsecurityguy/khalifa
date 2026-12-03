@@ -118,6 +118,8 @@ describe('Kubernetes runtime', () => {
     ).toThrow('GRAPH_WRITER_TOKEN is required');
     expect(() => validateRuntime('flow-log-analyzer', flowLogEnvironment)).not.toThrow();
     expect(() => validateRuntime('threat-intel-import', threatIntelEnvironment)).not.toThrow();
+    expect(() => validateRuntime('threat-intel', threatIntelEnvironment)).not.toThrow();
+    expect(() => validateRuntime('vulnerability-intel', threatIntelEnvironment)).not.toThrow();
     expect(() => validateRuntime('recompute-worker', recomputeEnvironment)).not.toThrow();
     expect(() =>
       validateRuntime('recompute-worker', { AWS_REGION: 'us-west-2', NEPTUNE_ENDPOINT: 'x' })
@@ -249,6 +251,24 @@ describe('Kubernetes runtime', () => {
         THREAT_INTEL_TTL_DAYS: '400',
       })
     ).toThrow('THREAT_INTEL_TTL_DAYS must be an integer between 1 and 365');
+    expect(() => validateRuntime('threat-intel', { AWS_REGION: 'us-west-2' })).toThrow(
+      'THREAT_INDICATORS_TABLE is required'
+    );
+    expect(() =>
+      validateRuntime('threat-intel', {
+        ...threatIntelEnvironment,
+        THREAT_INTEL_FEED_URL: 'ftp://example.com/blocklist.json',
+      })
+    ).toThrow('THREAT_INTEL_FEED_URL must use http or https');
+    expect(() => validateRuntime('vulnerability-intel', { AWS_REGION: 'us-west-2' })).toThrow(
+      'THREAT_INDICATORS_TABLE is required'
+    );
+    expect(() =>
+      validateRuntime('vulnerability-intel', {
+        ...threatIntelEnvironment,
+        KEV_FEED_URL: 'ftp://example.com/kev.json',
+      })
+    ).toThrow('KEV_FEED_URL must use http or https');
     expect(() =>
       validateRuntime('flow-log-analyzer', {
         AWS_REGION: 'us-west-2',
@@ -350,6 +370,26 @@ describe('Kubernetes runtime', () => {
         importThreatIntel: failing,
       })
     ).rejects.toThrow('NoSuchKey');
+  });
+
+  it('runs the scheduled intel feeds once with the environment', async () => {
+    const threatFn = jest
+      .fn()
+      .mockResolvedValue({ source: 'feodo-tracker', indicators: 2, written: 2 });
+    await expect(
+      runCommand('threat-intel', threatIntelEnvironment, new AbortController().signal, {
+        runThreatIntel: threatFn,
+      })
+    ).resolves.toBeUndefined();
+    expect(threatFn).toHaveBeenCalledWith({}, {}, threatIntelEnvironment);
+
+    const vulnFn = jest.fn().mockResolvedValue({ catalogSize: 2, indicators: 2, written: 2 });
+    await expect(
+      runCommand('vulnerability-intel', threatIntelEnvironment, new AbortController().signal, {
+        runVulnerabilityIntel: vulnFn,
+      })
+    ).resolves.toBeUndefined();
+    expect(vulnFn).toHaveBeenCalledWith({}, {}, threatIntelEnvironment);
   });
 
   it('starts the recompute worker with the signal and reports its summary', async () => {

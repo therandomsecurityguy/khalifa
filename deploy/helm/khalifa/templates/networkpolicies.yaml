@@ -1,5 +1,5 @@
 {{- if .Values.networkPolicies.enabled }}
-{{- range $component := list "api" "ui" "rule-runner" "org-collector" "incremental" "graph-writer" "compliance" "cloudtrail-analyzer" "flow-log-analyzer" "threat-intel-import" "recompute-worker" "dspm-scanner" "policy-evaluator" "least-privilege-sweep" "detection-ingress" "targeted-rerun" }}
+{{- range $component := list "api" "ui" "rule-runner" "org-collector" "incremental" "graph-writer" "compliance" "cloudtrail-analyzer" "flow-log-analyzer" "threat-intel-import" "threat-intel" "vulnerability-intel" "recompute-worker" "dspm-scanner" "policy-evaluator" "least-privilege-sweep" "detection-ingress" "targeted-rerun" }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

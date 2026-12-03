@@ -93,6 +93,8 @@ config:
   threatIntelIpListS3Uri: ''
   threatIntelAccountListS3Uri: ''
   threatIntelTtlDays: 90
+  threatIntelFeedUrl: ''
+  kevFeedUrl: ''
   leastPrivilegeTable: ''
   aiUseCasesTable: ''
   serviceTokensTable: ''
@@ -443,6 +445,56 @@ threatIntelImport:
   timeZone: ''
   # Imports customer-supplied lists; nothing external is contacted. Runs as the
   # rule-runner service account, which owns the ThreatIndicators table.
+  suspend: true
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 600
+  activeDeadlineSeconds: 900
+  ttlSecondsAfterFinished: 86400
+  backoffLimit: 1
+  podAnnotations: {}
+  podLabels: {}
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+threatIntel:
+  image: ''
+  schedule: '0 2 * * *'
+  timeZone: ''
+  # Imports abuse.ch Feodo Tracker C2 indicators on a schedule; only the public
+  # feed is fetched. Runs as the rule-runner service account, which owns the
+  # ThreatIndicators table.
+  suspend: false
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 600
+  activeDeadlineSeconds: 900
+  ttlSecondsAfterFinished: 86400
+  backoffLimit: 1
+  podAnnotations: {}
+  podLabels: {}
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+# Imports CISA's Known Exploited Vulnerabilities catalog on a schedule. Ships
+# suspended so the scoring change (known-exploited membership for matched CVEs)
+# is opted into.
+vulnerabilityIntel:
+  image: ''
+  schedule: '0 4 * * *'
+  timeZone: ''
   suspend: true
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
