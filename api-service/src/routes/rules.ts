@@ -72,6 +72,9 @@ export async function getRuleQuality(_req: Request, res: Response): Promise<void
         severityHint: rule?.severityHint ?? null,
         enabled: rule?.enabled ?? false,
         autoTicket: rule?.autoTicketConfig?.enabled ?? false,
+        // The runner gates ticketing on the stored snapshot; only a stored
+        // noisy verdict holds it, so the live fallback never claims a hold.
+        autoTicketGated: stored !== null && quality.verdict === 'noisy',
         inCatalogue: Boolean(rule),
       };
     });

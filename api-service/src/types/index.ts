@@ -383,6 +383,8 @@ export interface RuleQualityItem {
   severityHint: Severity | null;
   enabled: boolean;
   autoTicket: boolean;
+  /** True when the latest stored snapshot rates the rule noisy, holding its auto-ticketing. */
+  autoTicketGated: boolean;
   inCatalogue: boolean;
   open: number;
   suppressed: number;

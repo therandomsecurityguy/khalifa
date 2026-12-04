@@ -21,6 +21,8 @@ import { issueSlo } from './slo';
 import { pathLikelihood } from './likelihood';
 import { observedTrafficFromPath } from './observedTraffic';
 import { pathIndicators, ThreatIndicatorStore, type ThreatIndicator } from './threat-intel';
+import { RuleQualityStore } from './rule-quality-store';
+import type { RuleQualityVerdict } from './rule-quality';
 import { techniquesForRule } from './attack-techniques';
 
 // Neptune Serverless rejects every path query with MemoryLimitExceededException
@@ -58,12 +60,18 @@ export class RiskRuleRunner {
     ),
     private readonly sleep: (ms: number) => Promise<void> = (ms) =>
       new Promise((resolve) => setTimeout(resolve, ms)),
-    private readonly threatStore: ThreatIndicatorStore = new ThreatIndicatorStore()
+    private readonly threatStore: ThreatIndicatorStore = new ThreatIndicatorStore(),
+    private readonly qualityStore: RuleQualityStore = new RuleQualityStore()
   ) {}
 
   // Set by runAllRules for the duration of one run; absent when runRule is
   // driven directly (tests) or the label read failed.
   private independentFindingLabels?: { resources: Set<string>; complete: boolean };
+
+  // Set by the run context: the latest persisted quality verdict per rule.
+  // Absent when runRule is driven directly (tests) or the store read failed —
+  // an unknown verdict never blocks ticketing.
+  private qualityVerdicts = new Map<string, RuleQualityVerdict>();
 
   // Set by runAllRules for the duration of one run; absent when runRule is
   // driven directly (tests). A stale or aging graph tempers every issue's
@@ -242,11 +250,31 @@ export class RiskRuleRunner {
     // Resolved once per run so every issue labelled below read the same set.
     this.independentFindingLabels = await this.loadIndependentFindingLabels();
     this.coverageLevel = await this.loadCoverageLevel();
+    this.qualityVerdicts = await this.loadQualityVerdicts();
     try {
       return await operation();
     } finally {
       this.independentFindingLabels = undefined;
       this.coverageLevel = undefined;
+      this.qualityVerdicts = new Map();
+    }
+  }
+
+  // The latest per-rule quality snapshot gates auto-ticketing: a rule the
+  // snapshot rates noisy (dismissal rate at or above the noisy threshold over
+  // enough closed outcomes) does not open tickets. An unreadable store gates
+  // nothing — the run proceeds, visibly, through the warning.
+  private async loadQualityVerdicts(): Promise<Map<string, RuleQualityVerdict>> {
+    try {
+      const rows = await this.qualityStore.getAll();
+      return new Map(rows.map((row) => [row.ruleId, row.verdict]));
+    } catch (error) {
+      console.warn(
+        `Rule quality unavailable; auto-ticketing is not quality-gated this run (${
+          error instanceof Error ? error.message : String(error)
+        })`
+      );
+      return new Map();
     }
   }
 
@@ -689,6 +717,16 @@ export class RiskRuleRunner {
   ): Promise<void> {
     if (!rule.autoTicketConfig?.enabled) return;
     if (issue.status === 'suppressed') return;
+    // Calibration gate: a rule whose latest quality snapshot says 'noisy'
+    // (RULE_QUALITY_NOISY_DISMISSAL_RATE dismissals over at least
+    // RULE_QUALITY_MIN_HANDLED closed outcomes) does not open tickets. Every
+    // other verdict — including insufficient-data — tickets as configured.
+    if (this.qualityVerdicts.get(rule.id) === 'noisy') {
+      console.warn(
+        `Auto-ticketing skipped for ${rule.id}: the latest quality snapshot rates it noisy`
+      );
+      return;
+    }
 
     const { IssueIntegrationsOrchestrator } = await import('@khalifa/integrations');
     const orchestrator = new IssueIntegrationsOrchestrator();

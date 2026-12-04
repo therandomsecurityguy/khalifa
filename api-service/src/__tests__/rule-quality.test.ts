@@ -121,6 +121,9 @@ describe('GET /rules/quality', () => {
       ['RULE-002', 'reliable'],
     ]);
     expect(res.body.rules[0]).toMatchObject({ name: expect.any(String), inCatalogue: true });
+    // The stored noisy verdict holds ticketing; the reliable one does not.
+    expect(res.body.rules[0]).toMatchObject({ autoTicketGated: true });
+    expect(res.body.rules[1]).toMatchObject({ autoTicketGated: false });
     expect(res.body.generatedAt).toBe('2026-11-01T03:00:00.000Z');
   });
 
@@ -128,12 +131,15 @@ describe('GET /rules/quality', () => {
     getAllQuality.mockRejectedValue(new Error('denied'));
     getRuleStatusCounts.mockResolvedValue({
       'RULE-002': { open: 3, suppressed: 1, resolved: 19 },
+      'RULE-006': { open: 40, suppressed: 12, resolved: 8 },
     });
 
     const res = await call();
 
     expect(res.statusCode).toBe(200);
-    expect(res.body.rules[0]).toMatchObject({ ruleId: 'RULE-002', verdict: 'reliable' });
+    expect(res.body.rules[0]).toMatchObject({ ruleId: 'RULE-006', verdict: 'noisy' });
+    // The live fallback never claims a hold: only a stored snapshot gates.
+    expect(res.body.rules[0]).toMatchObject({ autoTicketGated: false });
     expect(Date.parse(res.body.generatedAt)).not.toBeNaN();
     expect(getRuleStatusCounts).toHaveBeenCalledTimes(1);
   });

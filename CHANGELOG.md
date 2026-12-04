@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Quality-gated auto-ticketing
+
+### Changed
+
+- **Auto-ticketing now holds for noisy rules** (phase D, calibration change): the risk run loads the latest persisted quality snapshot once per run, and a rule whose stored verdict is `noisy` — dismissal rate at or above `RULE_QUALITY_NOISY_DISMISSAL_RATE` over at least `RULE_QUALITY_MIN_HANDLED` closed outcomes, the same constants behind `GET /rules/quality` — no longer opens tickets; the skip is logged with the rule id. Every other verdict, including `insufficient-data` (new rules keep ticketing), behaves as configured, and an unreadable snapshot gates nothing (logged). The rules page shows `on, held (noisy)` for a gated rule, and `autoTicketGated` joins the `/rules/quality` response only when the served verdict came from the stored snapshot — the live fallback never claims a hold.
+
 ## [Unreleased] - IOC matching on flow observations
 
 ### Added

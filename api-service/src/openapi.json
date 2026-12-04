@@ -329,7 +329,7 @@
         "tags": ["Rules"],
         "operationId": "getRuleQuality",
         "summary": "Per-rule quality report",
-        "description": "Open/suppressed/resolved counts, the dismissal-rate verdict, and independent-detector corroboration — the evidence behind calibration changes.",
+        "description": "Open/suppressed/resolved counts, the dismissal-rate verdict, and independent-detector corroboration — the evidence behind calibration changes. `autoTicketGated` is true when the latest stored snapshot rates the rule noisy (holding its auto-ticketing in the risk run); the live fallback never claims a hold. The response is the latest stored snapshot when one exists, otherwise it is computed live.",
         "responses": {
           "200": {
             "description": "Quality report.",
