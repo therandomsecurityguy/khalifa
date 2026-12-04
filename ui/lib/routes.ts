@@ -3,6 +3,8 @@ export interface AppRoute {
   label: string;
   // Other top-level paths that belong to this page, such as Identity's tools.
   includes?: readonly string[];
+  // Hidden from the nav unless the session role is Admin; the API enforces it.
+  adminOnly?: boolean;
 }
 
 // The top bar shows the sections; the row beneath lists the current section's pages.
@@ -44,9 +46,19 @@ export const APP_SECTIONS: ReadonlyArray<{ label: string; routes: readonly AppRo
     routes: [
       { href: '/data-sources', label: 'Data sources' },
       { href: '/integrations', label: 'Integrations' },
+      { href: '/access', label: 'Access', adminOnly: true },
     ],
   },
 ];
+
+// The nav for a session role: admin-only pages disappear for everyone else,
+// though the API is the actual gate.
+export function sectionsFor(role: string | undefined): typeof APP_SECTIONS {
+  return APP_SECTIONS.map((section) => ({
+    ...section,
+    routes: section.routes.filter((route) => !route.adminOnly || role === 'Admin'),
+  }));
+}
 
 export const APP_ROUTES: readonly AppRoute[] = APP_SECTIONS.flatMap((section) => section.routes);
 

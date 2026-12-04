@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { getSession } from '@/lib/api';
 import { useRequest } from '@/lib/use-request';
-import { APP_SECTIONS, activeRoute, type AppRoute } from '@/lib/routes';
+import { activeRoute, sectionsFor, type AppRoute } from '@/lib/routes';
 import { TONES } from '@/components/ui';
 
 const MOBILE_NAV_ID = 'mobile-navigation';
@@ -45,8 +45,9 @@ export function AppNav() {
   const session = useRequest((signal) => getSession({ signal }), []);
   const email = session.status === 'success' ? (session.data.email ?? undefined) : undefined;
   const role = session.status === 'success' ? (session.data.role ?? undefined) : undefined;
+  const sections = sectionsFor(role);
   const current = activeRoute(pathname);
-  const section = APP_SECTIONS.find((entry) => current && entry.routes.includes(current));
+  const section = sections.find((entry) => current && entry.routes.includes(current));
 
   // A route change means the reader picked a destination; close the panel.
   useEffect(() => setOpen(false), [pathname]);
@@ -66,7 +67,7 @@ export function AppNav() {
         </Link>
 
         <nav aria-label="Primary" className="hidden md:flex md:flex-1 md:gap-1">
-          {APP_SECTIONS.map((entry) => (
+          {sections.map((entry) => (
             <Link
               key={entry.label}
               href={entry.routes[0].href}
@@ -148,7 +149,7 @@ export function AppNav() {
           aria-label="Primary"
           className="flex flex-col gap-3 border-t border-sky-200 px-4 py-3 md:hidden"
         >
-          {APP_SECTIONS.map((entry) => (
+          {sections.map((entry) => (
             <div key={entry.label} className="flex flex-col gap-1">
               <p className="px-3 text-xs font-semibold uppercase tracking-wider text-gray-500">
                 {entry.label}

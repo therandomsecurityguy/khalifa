@@ -34,6 +34,18 @@ export function userRole(req: Request): Role | null {
   return null;
 }
 
+// The group-to-role assignment table as configured, most privileged first:
+// the access page publishes exactly what userRole() reads.
+export function roleAssignments(): Array<{ group: string; role: Role }> {
+  return (Object.entries(COGNITO_GROUP_TO_ROLE) as Array<[string, Role]>)
+    .map(([group, role]) => ({ group, role }))
+    .sort(
+      (a, b) =>
+        ROLE_HIERARCHY[b.role].length - ROLE_HIERARCHY[a.role].length ||
+        a.group.localeCompare(b.group)
+    );
+}
+
 export function hasRole(req: Request, role: Role): boolean {
   const current = userRole(req);
   if (current && ROLE_HIERARCHY[current].includes(role)) {
