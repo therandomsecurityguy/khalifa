@@ -313,6 +313,14 @@ resource "aws_iam_role_policy" "api" {
         Resource = [aws_dynamodb_table.threat_indicators.arn]
       },
       {
+        # The admin-only access page lists the Cognito groups' members; the
+        # single read action on the home pool, nothing else.
+        Sid      = "CognitoDirectoryRead"
+        Effect   = "Allow"
+        Action   = ["cognito-idp:ListUsersInGroup"]
+        Resource = [aws_cognito_user_pool.this.arn]
+      },
+      {
         Sid      = "IssuesTopic"
         Effect   = "Allow"
         Action   = ["sns:Publish"]

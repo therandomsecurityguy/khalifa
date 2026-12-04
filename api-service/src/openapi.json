@@ -274,10 +274,10 @@
         "tags": ["Session"],
         "operationId": "getAccess",
         "summary": "The RBAC assignment model, default role, and trusted sign-in domain",
-        "description": "Requires **Admin**. Configuration-derived: the Cognito groups mapped to each role (most privileged first), the default a trusted sign-in gets, and the domain the deployment restricts sign-ins to (empty when unset). Membership lives in Cognito and is deliberately not listed.",
+        "description": "Requires **Admin**. Configuration-derived: the Cognito groups mapped to each role (most privileged first), the default a trusted sign-in gets, and the domain the deployment restricts sign-ins to (empty when unset). With a Cognito pool wired, each group's members are read (capped at 100 per group, with `membersTruncated`) and attached; when the pool is absent or unreadable the model is returned with `membersUnavailable: true` and no members. The read is the single `cognito-idp:ListUsersInGroup` action.",
         "responses": {
           "200": {
-            "description": "`assignments` (group to role), `defaultRole`, and `domain`.",
+            "description": "`assignments` (group, role, members, membersTruncated), `defaultRole`, `domain`, and `membersUnavailable`.",
             "content": {
               "application/json": {
                 "schema": {

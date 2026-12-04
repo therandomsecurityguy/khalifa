@@ -6,38 +6,87 @@ jest.mock('@/lib/api', () => ({ ...jest.requireActual('@/lib/api'), getAccess: j
 
 const mockedAccess = getAccess as jest.MockedFunction<typeof getAccess>;
 
+const member = (username: string, email: string) => ({
+  username,
+  email,
+  status: 'CONFIRMED',
+  enabled: true,
+});
+
 describe('AccessPage', () => {
-  it('lists each group with its role and explains the default', async () => {
+  it('lists each member with their role and group, and explains the default', async () => {
     mockedAccess.mockResolvedValue({
       assignments: [
-        { group: 'khalifa-admin', role: 'Admin' },
-        { group: 'khalifa-analyst', role: 'Analyst' },
-        { group: 'khalifa-viewer', role: 'Viewer' },
+        {
+          group: 'khalifa-admin',
+          role: 'Admin',
+          members: [member('admin', 'admin@example.com')],
+          membersTruncated: false,
+        },
+        {
+          group: 'khalifa-analyst',
+          role: 'Analyst',
+          members: [member('analyst-user', 'analyst@example.com')],
+          membersTruncated: false,
+        },
+        { group: 'khalifa-viewer', role: 'Viewer', members: [], membersTruncated: false },
       ],
       defaultRole: 'Viewer',
       domain: 'example.com',
+      membersUnavailable: false,
     });
     render(<AccessPage />);
 
     const rows = within(await screen.findByRole('table')).getAllByRole('row');
     expect(rows.slice(1).map((row) => row.textContent)).toEqual([
-      'khalifa-adminAdmin',
-      'khalifa-analystAnalyst',
-      'khalifa-viewerViewer',
+      'admin@example.comAdminkhalifa-admin',
+      'analyst@example.comAnalystkhalifa-analyst',
     ]);
     expect(screen.getByText(/@example\.com email is a Viewer/)).toBeInTheDocument();
   });
 
-  it('says any vouched email when no domain is configured', async () => {
+  it('shows the group model and says why members are missing when Cognito is unavailable', async () => {
     mockedAccess.mockResolvedValue({
-      assignments: [{ group: 'khalifa-admin', role: 'Admin' }],
+      assignments: [
+        { group: 'khalifa-admin', role: 'Admin', members: [], membersTruncated: false },
+        { group: 'khalifa-analyst', role: 'Analyst', members: [], membersTruncated: false },
+        { group: 'khalifa-viewer', role: 'Viewer', members: [], membersTruncated: false },
+      ],
       defaultRole: 'Viewer',
-      domain: '',
+      domain: 'example.com',
+      membersUnavailable: true,
     });
     render(<AccessPage />);
 
+    const table = await screen.findByRole('table', {
+      name: 'Cognito groups and the role each grants',
+    });
     expect(
-      await screen.findByText(/Any email the Access policy vouches for is a Viewer/)
+      within(table)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => row.textContent)
+    ).toEqual(['khalifa-adminAdmin', 'khalifa-analystAnalyst', 'khalifa-viewerViewer']);
+    expect(screen.getByText(/members are not listed/)).toBeInTheDocument();
+  });
+
+  it('says so when the groups are empty', async () => {
+    mockedAccess.mockResolvedValue({
+      assignments: [
+        { group: 'khalifa-admin', role: 'Admin', members: [], membersTruncated: false },
+        { group: 'khalifa-analyst', role: 'Analyst', members: [], membersTruncated: false },
+        { group: 'khalifa-viewer', role: 'Viewer', members: [], membersTruncated: false },
+      ],
+      defaultRole: 'Viewer',
+      domain: '',
+      membersUnavailable: false,
+    });
+    render(<AccessPage />);
+
+    expect(await screen.findByText('No one holds a role yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Any email the Access policy vouches for is a Viewer/)
     ).toBeInTheDocument();
   });
 

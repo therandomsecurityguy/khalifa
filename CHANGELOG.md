@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Access page: Cognito members
+
+### Added
+
+- **Group members on the access page** (phase A): with a Cognito pool wired, `GET /access` reads each role group's members (`cognito-idp:ListUsersInGroup`, capped at 100 per group with `membersTruncated`) and the page lists them as Email / Role / Group rows, with a muted status note for disabled or unconfirmed users. When the pool is absent or the read fails, the response degrades to the same group→role model with `membersUnavailable: true` and the page says why members are missing. The IAM widening is the single read action on the home user pool, pinned by the data-plane Terraform test; the route stays Admin-only.
+
 ## [Unreleased] - Readable-secrets card
 
 ### Added
