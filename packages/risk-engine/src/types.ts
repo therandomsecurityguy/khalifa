@@ -168,6 +168,8 @@ export interface RiskScoreInput {
   reachabilityObserved?: boolean;
   /** Customer threat-intel indicators matching this path's facts. */
   threatIntel?: { indicators: string[] };
+  /** A path vertex's observed traffic touched a known-bad endpoint (the feed/indicator store). */
+  iocContact?: boolean;
 }
 
 export interface RiskScoreOutput {

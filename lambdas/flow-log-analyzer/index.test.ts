@@ -106,6 +106,89 @@ function row(interfaceId: string) {
   ];
 }
 
+describe('threat-intel endpoint matching', () => {
+  it('flags citations whose address is a known indicator and counts them', async () => {
+    const dynamoSend = jest.fn().mockResolvedValue({});
+    const findIndicators = jest.fn(async () => new Set(['203.0.113.7']));
+    const result = await analyzeFlowLogs(
+      {},
+      {
+        athenaClient: {
+          send: athena(
+            [row('eni-1')],
+            [endpointRow('eni-1', '203.0.113.7'), endpointRow('eni-1', '198.51.100.9', '1024')]
+          ),
+        } as any,
+        dynamoClient: { send: dynamoSend } as any,
+        sleep: jest.fn().mockResolvedValue(undefined),
+        findIndicators,
+      },
+      environment
+    );
+
+    expect(findIndicators).toHaveBeenCalledWith(['203.0.113.7', '198.51.100.9']);
+    expect(result.iocContacts).toBe(1);
+    const items = dynamoSend.mock.calls[0][0].input.RequestItems.TrafficObservations;
+    expect(items[0].PutRequest.Item.endpoints.L).toEqual([
+      {
+        M: {
+          address: { S: '203.0.113.7' },
+          bytes: { N: '2048' },
+          flows: { N: '2' },
+          last_seen: { S: '2026-10-19T03:00:00Z' },
+          ioc_contact: { BOOL: true },
+        },
+      },
+      {
+        M: {
+          address: { S: '198.51.100.9' },
+          bytes: { N: '1024' },
+          flows: { N: '2' },
+          last_seen: { S: '2026-10-19T03:00:00Z' },
+        },
+      },
+    ]);
+  });
+
+  it('writes unflagged citations when the indicator lookup fails', async () => {
+    const dynamoSend = jest.fn().mockResolvedValue({});
+    const result = await analyzeFlowLogs(
+      {},
+      {
+        athenaClient: {
+          send: athena([row('eni-1')], [endpointRow('eni-1', '203.0.113.7')]),
+        } as any,
+        dynamoClient: { send: dynamoSend } as any,
+        sleep: jest.fn().mockResolvedValue(undefined),
+        findIndicators: jest.fn().mockRejectedValue(new Error('denied')),
+      },
+      environment
+    );
+
+    expect(result.iocContacts).toBe(0);
+    const items = dynamoSend.mock.calls[0][0].input.RequestItems.TrafficObservations;
+    expect(items[0].PutRequest.Item.endpoints.L[0].M.ioc_contact).toBeUndefined();
+  });
+
+  it('skips matching when no indicator store is configured', async () => {
+    const dynamoSend = jest.fn().mockResolvedValue({});
+    const result = await analyzeFlowLogs(
+      {},
+      {
+        athenaClient: {
+          send: athena([row('eni-1')], [endpointRow('eni-1', '203.0.113.7')]),
+        } as any,
+        dynamoClient: { send: dynamoSend } as any,
+        sleep: jest.fn().mockResolvedValue(undefined),
+      },
+      environment
+    );
+
+    expect(result.iocContacts).toBe(0);
+    expect(dynamoSend).toHaveBeenCalled();
+  });
+});
+
 describe('normalizeAthenaResultsLocation', () => {
   it('normalizes and validates the results location', () => {
     expect(normalizeAthenaResultsLocation('s3://bucket/results')).toBe('s3://bucket/results/');
@@ -164,6 +247,7 @@ describe('analyzeFlowLogs', () => {
     expect(result).toEqual({
       observations: 2,
       endpoints: 0,
+      iocContacts: 0,
       truncated: false,
       endpointsTruncated: false,
       queryExecutionId: 'exec-1',

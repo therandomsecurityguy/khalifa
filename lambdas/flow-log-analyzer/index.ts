@@ -1,6 +1,7 @@
 import { AthenaClient } from '@aws-sdk/client-athena';
 import { fetchAthenaRows, startAthenaQuery, waitForAthenaQuery } from '../shared/athena-query';
 import { DynamoDBClient, BatchWriteItemCommand } from '@aws-sdk/client-dynamodb';
+import { ThreatIndicatorStore } from '@khalifa/risk-engine';
 import { marshall } from '@aws-sdk/util-dynamodb';
 import type { AttributeValue } from '@aws-sdk/client-dynamodb';
 import { Logger } from '../shared/types';
@@ -55,6 +56,8 @@ interface AnalyzerConfig {
   athenaWorkgroup: string;
   athenaResultsLocation: string;
   trafficObservationsTable: string;
+  /** Empty disables known-bad endpoint matching. */
+  threatIndicatorsTable: string;
   observationDays: number;
   endpointsPerInterface: number;
 }
@@ -64,12 +67,15 @@ interface AnalyzerDependencies {
   dynamoClient: DynamoDBClient;
   sleep: (milliseconds: number) => Promise<void>;
   now: () => Date;
+  /** Injectable so tests never touch the indicator store. */
+  findIndicators?: (addresses: string[]) => Promise<Set<string>>;
   signal?: AbortSignal;
 }
 
 export interface FlowLogAnalysisResult {
   observations: number;
   endpoints: number;
+  iocContacts: number;
   truncated: boolean;
   endpointsTruncated: boolean;
   queryExecutionId: string;
@@ -104,6 +110,7 @@ function loadConfig(environment: NodeJS.ProcessEnv): AnalyzerConfig {
     athenaWorkgroup: environment.ATHENA_WORKGROUP || 'khalifa-cloudtrail-analysis',
     athenaResultsLocation: normalizeAthenaResultsLocation(environment.ATHENA_RESULTS_S3_LOCATION),
     trafficObservationsTable: environment.TRAFFIC_OBSERVATIONS_TABLE || 'TrafficObservations',
+    threatIndicatorsTable: environment.THREAT_INDICATORS_TABLE?.trim() || '',
     observationDays: validateObservationDays(
       environment.FLOW_LOG_DAYS ?? DEFAULT_OBSERVATION_DAYS,
       'FLOW_LOG_DAYS'
@@ -150,6 +157,7 @@ export async function analyzeFlowLogs(
   const observations = parsed.slice(0, MAX_OBSERVATIONS);
 
   const endpointEvidence = await collectEndpointEvidence(config, days, dependencies);
+  const iocContacts = await annotateThreatIntel(endpointEvidence.endpoints, dependencies, config);
 
   await writeObservations(
     observations,
@@ -161,11 +169,12 @@ export async function analyzeFlowLogs(
     endpointEvidence.endpoints
   );
   logger.info(
-    `Wrote ${observations.length} traffic observations with ${endpointEvidence.count} endpoint citations`
+    `Wrote ${observations.length} traffic observations with ${endpointEvidence.count} endpoint citations (${iocContacts} known-bad)`
   );
   return {
     observations: observations.length,
     endpoints: endpointEvidence.count,
+    iocContacts,
     truncated,
     endpointsTruncated: endpointEvidence.truncated,
     queryExecutionId,
@@ -226,6 +235,64 @@ async function collectEndpointEvidence(
   }
 }
 
+// Known-bad endpoint matching: the observed remote senders are looked up in
+// the threat-indicator store the scheduled feeds and operator lists share, and
+// matches are marked on the citations. Best-effort: an unreadable store leaves
+// the citations unflagged and never fails the run; lookups are bounded like
+// every other read in the runner.
+const MAX_INDICATOR_LOOKUPS = 500;
+
+export async function annotateThreatIntel(
+  endpoints: Map<string, TrafficEndpoint[]>,
+  dependencies: AnalyzerDependencies,
+  config: AnalyzerConfig
+): Promise<number> {
+  const all = [...endpoints.values()].flat();
+  if (all.length === 0) return 0;
+  const lookup =
+    dependencies.findIndicators ??
+    (config.threatIndicatorsTable
+      ? indicatorLookup(new ThreatIndicatorStore(config.threatIndicatorsTable))
+      : undefined);
+  if (!lookup) return 0;
+
+  const unique = [...new Set(all.map((endpoint) => endpoint.remoteAddress))];
+  const addresses = unique.slice(0, MAX_INDICATOR_LOOKUPS);
+  try {
+    const found = await lookup(addresses);
+    if (unique.length > addresses.length) {
+      logger.warn('Threat-intel endpoint lookup truncated', {
+        looked: addresses.length,
+        unique: unique.length,
+      });
+    }
+    if (found.size === 0) return 0;
+    let matched = 0;
+    for (const endpoint of all) {
+      if (!found.has(endpoint.remoteAddress)) continue;
+      endpoint.iocContact = true;
+      matched += 1;
+    }
+    return matched;
+  } catch (error) {
+    logger.warn('Threat-intel endpoint lookup failed; citations stay unflagged', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return 0;
+  }
+}
+
+function indicatorLookup(
+  store: ThreatIndicatorStore
+): (addresses: string[]) => Promise<Set<string>> {
+  return async (addresses) => {
+    const found = await store.find(addresses.map((value) => ({ type: 'ip' as const, value })));
+    return new Set(
+      found.filter((indicator) => indicator.type === 'ip').map((indicator) => indicator.value)
+    );
+  };
+}
+
 export const handler = async (event: AnalyzerEvent = {}): Promise<FlowLogAnalysisResult> =>
   analyzeFlowLogs(event);
 
@@ -242,6 +309,7 @@ export function observationItems(
       bytes: endpoint.bytes,
       flows: endpoint.flows,
       last_seen: endpoint.lastSeen,
+      ...(endpoint.iocContact ? { ioc_contact: true } : {}),
     }));
     return marshall({
       interface_id: observation.interfaceId,

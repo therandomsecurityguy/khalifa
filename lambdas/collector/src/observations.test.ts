@@ -79,6 +79,38 @@ describe('loadTrafficObservations', () => {
     });
   });
 
+  it('carries the known-bad flag from the analyzer through the citation merge', async () => {
+    const client = clientReturning({
+      Responses: {
+        TrafficObservations: [
+          {
+            interface_id: { S: 'eni-1' },
+            packets: { N: '1' },
+            bytes: { N: '1' },
+            endpoints: {
+              L: [
+                {
+                  M: {
+                    address: { S: '203.0.113.7' },
+                    bytes: { N: '2' },
+                    flows: { N: '1' },
+                    ioc_contact: { BOOL: true },
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    });
+
+    const observations = await loadTrafficObservations(client, 'TrafficObservations', ['eni-1']);
+    expect(observations.get('eni-1')?.endpoints?.[0].ioc_contact).toBe(true);
+
+    const instance = instanceObservation(['eni-1'], observations);
+    expect(instance?.endpoints?.[0].ioc_contact).toBe(true);
+  });
+
   it('treats a malformed endpoint list as no citations', async () => {
     const client = clientReturning({
       Responses: {

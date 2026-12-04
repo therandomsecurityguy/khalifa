@@ -8,6 +8,8 @@ export interface ObservedEndpoint {
   bytes: number;
   flows: number;
   lastSeen?: string;
+  /** The analyzer matched this address against the threat-indicator store. */
+  ioc_contact?: boolean;
 }
 
 export interface TrafficObservation {
@@ -82,7 +84,7 @@ function parseEndpoints(value: unknown): { endpoints?: ObservedEndpoint[] } | un
   if (!Array.isArray(raw)) return undefined;
   const endpoints: ObservedEndpoint[] = [];
   for (const entry of raw.slice(0, MAX_ENDPOINTS_PER_OBSERVATION)) {
-    const map = (entry as { M?: Record<string, { S?: string; N?: string }> }).M;
+    const map = (entry as { M?: Record<string, { S?: string; N?: string; BOOL?: boolean }> }).M;
     const address = map?.address?.S;
     if (!address) continue;
     const bytes = Number(map?.bytes?.N ?? 0);
@@ -92,6 +94,7 @@ function parseEndpoints(value: unknown): { endpoints?: ObservedEndpoint[] } | un
       bytes: Number.isFinite(bytes) ? bytes : 0,
       flows: Number.isFinite(flows) ? flows : 0,
       ...(map?.last_seen?.S ? { lastSeen: map.last_seen.S } : {}),
+      ...(map?.ioc_contact?.BOOL === true ? { ioc_contact: true } : {}),
     });
   }
   return endpoints.length > 0 ? { endpoints } : undefined;

@@ -119,6 +119,8 @@ export interface TrafficEndpoint {
   bytes: number;
   flows: number;
   lastSeen: string;
+  /** The address matched a threat-intel indicator when the run annotated it. */
+  iocContact?: boolean;
 }
 
 // Cost bounds for the endpoint aggregation: one extra Athena query over the

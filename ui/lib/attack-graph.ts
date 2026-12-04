@@ -151,6 +151,7 @@ export function riskFlags(vertex: GraphVertex): RiskFlag[] {
     const endpoint = firstObservedEndpoint(p.observed_endpoints);
     add('warn', endpoint ? `Observed traffic from ${endpoint}` : 'Observed traffic');
   }
+  if (p.ioc_contact === true) add('risk', 'Known-bad endpoint in observed traffic');
   if (p.direct_internet_access === 'Enabled') add('risk', 'Direct internet access');
   if (p.guardrail_configured === false) add('warn', 'No guardrail');
   if (p.data_classification === 'secret') add('risk', 'Secret data');

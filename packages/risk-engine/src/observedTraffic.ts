@@ -11,6 +11,8 @@ export interface ObservedEndpoint {
   bytes?: number;
   flows?: number;
   lastSeen?: string;
+  /** The address matched a threat-intel indicator when the analyzer wrote the citation. */
+  iocContact?: boolean;
 }
 
 export interface ObservedTrafficCitation {
@@ -49,6 +51,7 @@ export function parseObservedEndpoints(value: unknown): ObservedEndpoint[] {
         ? { flows: record.flows }
         : {}),
       ...(typeof record.lastSeen === 'string' ? { lastSeen: record.lastSeen } : {}),
+      ...(record.ioc_contact === true ? { iocContact: true } : {}),
     });
   }
   return endpoints;

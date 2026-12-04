@@ -66,6 +66,18 @@ describe('riskFlags', () => {
     expect(riskFlags(withoutDetail)).toEqual([{ level: 'warn', text: 'Observed traffic' }]);
   });
 
+  it('raises known-bad observed endpoints to a risk flag', () => {
+    const contacted = {
+      id: 'arn:aws:ec2:us-west-2:111122223333:instance/i-3',
+      label: 'Ec2Instance',
+      properties: { traffic_observed: true, ioc_contact: true },
+    } as GraphVertex;
+    expect(riskFlags(contacted)).toEqual([
+      { level: 'warn', text: 'Observed traffic' },
+      { level: 'risk', text: 'Known-bad endpoint in observed traffic' },
+    ]);
+  });
+
   it('flags AI estate facts the collector records', () => {
     const notebook = v(
       'arn:aws:sagemaker:us-west-2:111122223333:notebook-instance/lab',
