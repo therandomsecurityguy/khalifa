@@ -138,6 +138,59 @@ describe('RiskRuleRunner stale-issue fix', () => {
     expect(store.updateExternalRefs).not.toHaveBeenCalled();
   });
 
+  test('emitToIntegrations skips rules the latest quality snapshot rates noisy', async () => {
+    const enabledRule: RiskRule = { ...rule, autoTicketConfig: { enabled: true } };
+    const runner = new RiskRuleRunner('localhost:8182');
+    (runner as any).qualityStore = {
+      getAll: jest
+        .fn()
+        .mockResolvedValue([
+          { ruleId: rule.id, verdict: 'noisy', evaluatedAt: '2026-12-01T00:00:00.000Z' },
+        ]),
+    };
+    (runner as any).qualityVerdicts = await (runner as any).loadQualityVerdicts();
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      await (runner as any).emitToIntegrations(existingIssue, enabledRule);
+
+      expect(mockIntegrationEmit).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('rates it noisy'));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test('emitToIntegrations proceeds for other verdicts and when quality is unreadable', async () => {
+    const enabledRule: RiskRule = { ...rule, autoTicketConfig: { enabled: true } };
+    const runner = new RiskRuleRunner('localhost:8182');
+    (runner as any).qualityStore = {
+      getAll: jest
+        .fn()
+        .mockResolvedValue([
+          { ruleId: rule.id, verdict: 'reliable', evaluatedAt: '2026-12-01T00:00:00.000Z' },
+        ]),
+    };
+    (runner as any).qualityVerdicts = await (runner as any).loadQualityVerdicts();
+
+    await (runner as any).emitToIntegrations(existingIssue, enabledRule);
+    expect(mockIntegrationEmit).toHaveBeenCalledTimes(1);
+
+    const failing = new RiskRuleRunner('localhost:8182');
+    (failing as any).qualityStore = { getAll: jest.fn().mockRejectedValue(new Error('denied')) };
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      (failing as any).qualityVerdicts = await (failing as any).loadQualityVerdicts();
+      await (failing as any).emitToIntegrations(existingIssue, enabledRule);
+
+      expect(mockIntegrationEmit).toHaveBeenCalledTimes(2);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('not quality-gated'));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   test('runRule waits out a Neptune memory-limit storm and then continues', async () => {
     const waits: number[] = [];
     const runner = new RiskRuleRunner('localhost:8182', undefined, undefined, async (ms) => {
@@ -1109,6 +1162,7 @@ describe('RiskRuleRunner targeted runs', () => {
     store.getActiveIssuesByRule = jest.fn().mockResolvedValue([]);
     store.getIssueByRuleAndResources = jest.fn().mockResolvedValue(null);
     store.getOpenIssuesByRule = jest.fn().mockResolvedValue([]);
+    (runner as any).qualityStore = { getAll: jest.fn().mockResolvedValue([]) };
     return { runner, queries };
   }
 

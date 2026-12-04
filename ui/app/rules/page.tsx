@@ -93,7 +93,9 @@ export default function RulesPage() {
                         '—'
                       )}
                     </Td>
-                    <Td>{rule.autoTicket ? 'on' : 'off'}</Td>
+                    <Td>
+                      {rule.autoTicket ? (rule.autoTicketGated ? 'on, held (noisy)' : 'on') : 'off'}
+                    </Td>
                     <Td className="text-right tabular-nums">{rule.open}</Td>
                     <Td className="text-right tabular-nums">{rule.suppressed}</Td>
                     <Td className="text-right tabular-nums">{rule.resolved}</Td>

@@ -21,7 +21,8 @@ describe('RulesPage', () => {
           ownerTeam: 'iam-security',
           severityHint: 'critical',
           enabled: true,
-          autoTicket: false,
+          autoTicket: true,
+          autoTicketGated: true,
           inCatalogue: true,
           open: 40,
           suppressed: 12,
@@ -40,6 +41,7 @@ describe('RulesPage', () => {
           severityHint: 'high',
           enabled: true,
           autoTicket: true,
+          autoTicketGated: false,
           inCatalogue: true,
           open: 3,
           suppressed: 1,
@@ -72,7 +74,7 @@ describe('RulesPage', () => {
     expect(within(noisy).getByText('60%')).toBeInTheDocument();
     expect(within(noisy).getByText('70% of 10')).toBeInTheDocument();
     expect(within(noisy).getByText('Noisy')).toBeInTheDocument();
-    expect(within(noisy).getByText('off')).toBeInTheDocument();
+    expect(within(noisy).getByText('on, held (noisy)')).toBeInTheDocument();
 
     const reliable = rows[1];
     expect(within(reliable).getByText('5%')).toBeInTheDocument();
