@@ -116,6 +116,7 @@ function deniedSpikeScenario() {
       emptyAnomalyPage,
       emptyAnomalyPage,
       emptyAnomalyPage,
+      emptyAnomalyPage,
     ],
   };
 }
@@ -312,6 +313,7 @@ describe('CloudTrail analyzer', () => {
       { ResultSet: { Rows: [] } },
       { ResultSet: { Rows: [] } },
       { ResultSet: { Rows: [] } },
+      { ResultSet: { Rows: [] } },
     ]);
     type AnomalyNode = { id: string; properties: Record<string, unknown> };
     type AnomalyWriteBatch = {
@@ -368,7 +370,7 @@ describe('CloudTrail analyzer', () => {
     const startedQueries = athenaSend.mock.calls.filter(
       ([command]) => command instanceof StartQueryExecutionCommand
     );
-    expect(startedQueries).toHaveLength(11);
+    expect(startedQueries).toHaveLength(12);
   });
 
   it('joint-scores deviation records with the principal blast radius', async () => {
@@ -454,7 +456,7 @@ describe('CloudTrail analyzer', () => {
           values(['principal_arn', 'day', 'first_seen', 'event_count']),
           ...Array.from({ length: 30 }, (_, index) => {
             const dayText = day(-37 + index);
-            return { Data: values([principal, dayText, `${dayText}T01:00:00Z`, '10']) };
+            return { Data: values([principal, dayText, `${dayText}T01:00:00Z`, '10', '0']) };
           }),
         ],
       },
@@ -515,6 +517,7 @@ describe('CloudTrail analyzer', () => {
       emptyResults,
       emptyResults,
       recentReadRows,
+      emptyResults,
       activityRows,
       ipRows,
       serviceRows,
@@ -580,6 +583,168 @@ describe('CloudTrail analyzer', () => {
     ).toMatchObject({ principalArn: principal, activeDays: 30, ttl: expect.any(Number) });
   });
 
+  it('scores stored-profile denied spikes and skips pairs the daily detector already flagged', async () => {
+    const deployer = 'arn:aws:sts::111122223333:assumed-role/Deployer/session-1';
+    const nightly = 'arn:aws:iam::111122223333:role/nightly-job';
+    const values = (rowValues: string[]) => rowValues.map((VarCharValue) => ({ VarCharValue }));
+    const day = (offset: number) =>
+      new Date(Date.parse('2026-09-10T00:00:00Z') + offset * 86_400_000).toISOString().slice(0, 10);
+    const emptyResults = { ResultSet: { Rows: [] } };
+    const anomalyHeader = {
+      ResultSet: {
+        Rows: [
+          ['principal_arn', 'source_ip', 'event_count', 'first_seen', 'last_seen'].map(
+            (VarCharValue) => ({ VarCharValue })
+          ),
+        ],
+      },
+    };
+    const deniedHeader = {
+      ResultSet: {
+        Rows: [
+          ['principal_arn', 'source_ip', 'day', 'event_count', 'first_seen', 'last_seen'].map(
+            (VarCharValue) => ({ VarCharValue })
+          ),
+        ],
+      },
+    };
+    const deniedRow = (principal: string, dayText: string, count: number) => ({
+      Data: values([
+        principal,
+        '198.51.100.7',
+        dayText,
+        String(count),
+        `${dayText}T01:00:00Z`,
+        `${dayText}T02:00:00Z`,
+      ]),
+    });
+    const dailyPage = {
+      ResultSet: {
+        Rows: [
+          deniedHeader.ResultSet.Rows[0],
+          ...Array.from({ length: 30 }, (_, index) => {
+            const offset = -36 + index;
+            return deniedRow(deployer, day(offset), offset % 2 === 0 ? 40 : 20);
+          }),
+          deniedRow(deployer, day(-3), 100),
+        ],
+      },
+    };
+    const recentDeniedRows = {
+      ResultSet: {
+        Rows: [
+          anomalyHeader.ResultSet.Rows[0],
+          {
+            Data: values([
+              deployer,
+              '198.51.100.7',
+              '100',
+              '2026-09-09T01:00:00Z',
+              '2026-09-09T02:00:00Z',
+            ]),
+          },
+          {
+            Data: values([
+              nightly,
+              '203.0.113.9',
+              '30',
+              '2026-09-08T01:00:00Z',
+              '2026-09-09T02:00:00Z',
+            ]),
+          },
+        ],
+      },
+    };
+    const activityRows = {
+      ResultSet: {
+        Rows: [
+          values(['principal_arn', 'day', 'first_seen', 'event_count', 'denied_count']),
+          ...Array.from({ length: 30 }, (_, index) => {
+            const dayText = day(-37 + index);
+            return { Data: values([deployer, dayText, `${dayText}T01:00:00Z`, '10', '0']) };
+          }),
+          ...Array.from({ length: 30 }, (_, index) => {
+            const dayText = day(-37 + index);
+            return { Data: values([nightly, dayText, `${dayText}T01:00:00Z`, '10', '0']) };
+          }),
+        ],
+      },
+    };
+    const athenaSend = athena([
+      { ResultSet: { Rows: [header, row(0)] } },
+      emptyResults,
+      emptyResults,
+      emptyResults,
+      emptyResults,
+      dailyPage,
+      emptyResults,
+      recentDeniedRows,
+      activityRows,
+      emptyResults,
+      emptyResults,
+      emptyResults,
+    ]);
+    type AnomalyWriteBatch = {
+      nodes: Array<{ properties: Record<string, unknown> }>;
+      reconcile?: unknown;
+    };
+    const writeAnomalies = jest.fn(async (batch: AnomalyWriteBatch) => ({
+      written: batch.nodes.length,
+    }));
+    const fetchBlastRadii = jest.fn(
+      async () =>
+        new Map([
+          [deployer, 'none' as const],
+          [nightly, 'admin' as const],
+        ])
+    );
+
+    const result = await analyzeCloudTrail(
+      {},
+      {
+        ...dependencies(athenaSend, jest.fn().mockResolvedValue({})),
+        writeAnomalies,
+        fetchBlastRadii,
+      },
+      { ...environment, GRAPH_WRITER_FUNCTION_NAME: 'graph-writer-fn' }
+    );
+
+    // The per-day detector flags Deployer; the stored view flags Nightly but
+    // skips Deployer's pair, so exactly two records exist.
+    expect(result.anomalies).toBe(2);
+    expect(fetchBlastRadii).toHaveBeenCalledWith([deployer]);
+    expect(fetchBlastRadii).toHaveBeenCalledWith([nightly]);
+
+    const nodeBatches = writeAnomalies.mock.calls
+      .map((call) => call[0])
+      .filter((batch) => batch.nodes.length > 0);
+    expect(nodeBatches).toHaveLength(2);
+
+    const dailyNode = nodeBatches[0].nodes[0].properties;
+    expect(dailyNode).toMatchObject({
+      anomaly_type: 'ACCESS_DENIED_SPIKE',
+      principal_arn: deployer,
+      deviation: 7,
+      basis: 'baseline',
+      principal_blast_radius: 'none',
+      deviation_factor: 3.5,
+    });
+    expect(dailyNode).not.toHaveProperty('deviation_score');
+
+    const storedNode = nodeBatches[1].nodes[0].properties;
+    expect(storedNode).toMatchObject({
+      anomaly_type: 'ACCESS_DENIED_SPIKE',
+      principal_arn: nightly,
+      event_count: 30,
+      deviation_score: 0.69,
+      deviation_method: 'baseline',
+      baseline_sample_days: 30,
+      baseline_expected: 20,
+      principal_blast_radius: 'admin',
+      deviation_factor: 0.69,
+    });
+  });
+
   it('detects canary credential usage when canary principals are configured', async () => {
     const usagePage = { ResultSet: { Rows: [header, row(0)] } };
     const anomalyHeader = [
@@ -623,6 +788,7 @@ describe('CloudTrail analyzer', () => {
       emptyDetailRows,
       emptyRows,
       canaryRows,
+      emptyRows,
       emptyRows,
       emptyRows,
       emptyRows,
@@ -672,7 +838,7 @@ describe('CloudTrail analyzer', () => {
     expect(canaryQuery).toBeDefined();
     expect(
       athenaSend.mock.calls.filter(([c]) => c instanceof StartQueryExecutionCommand)
-    ).toHaveLength(12);
+    ).toHaveLength(13);
   });
 
   it('flags shadow AI usage except for allowlisted principals', async () => {
@@ -739,6 +905,7 @@ describe('CloudTrail analyzer', () => {
       detailHeader,
       shadowRows,
       detailHeader,
+      { ResultSet: { Rows: [] } },
       { ResultSet: { Rows: [] } },
       { ResultSet: { Rows: [] } },
       { ResultSet: { Rows: [] } },
@@ -834,6 +1001,7 @@ describe('CloudTrail analyzer: model-invocation input', () => {
       emptyResults,
       emptyResults,
       emptyResults,
+      emptyResults,
       invocationRows,
     ]);
     type AnomalyWriteBatch = {
@@ -871,8 +1039,8 @@ describe('CloudTrail analyzer: model-invocation input', () => {
     const startedQueries = athenaSend.mock.calls.filter(
       ([command]) => command instanceof StartQueryExecutionCommand
     );
-    expect(startedQueries).toHaveLength(12);
-    const invocationQuery = startedQueries[11][0] as StartQueryExecutionCommand;
+    expect(startedQueries).toHaveLength(13);
+    const invocationQuery = startedQueries[12][0] as StartQueryExecutionCommand;
     expect(invocationQuery.input.QueryString).toContain('model_invocation_logs');
   });
 
@@ -880,6 +1048,7 @@ describe('CloudTrail analyzer: model-invocation input', () => {
     const emptyResults = { ResultSet: { Rows: [] } };
     const athenaSend = athena([
       { ResultSet: { Rows: [header, row(0)] } },
+      emptyResults,
       emptyResults,
       emptyResults,
       emptyResults,
@@ -903,6 +1072,6 @@ describe('CloudTrail analyzer: model-invocation input', () => {
     const startedQueries = athenaSend.mock.calls.filter(
       ([command]) => command instanceof StartQueryExecutionCommand
     );
-    expect(startedQueries).toHaveLength(11);
+    expect(startedQueries).toHaveLength(12);
   });
 });

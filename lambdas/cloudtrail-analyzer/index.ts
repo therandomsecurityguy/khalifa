@@ -35,14 +35,18 @@ import {
   baselineWindowBounds,
   buildBaselineItems,
   buildBaselineQueries,
+  buildRecentDeniedQuery,
   buildRecentReadsQuery,
+  deniedAnomalies,
   parseBaselineActivityRow,
   parseBaselineHourRow,
   parseBaselineIpRow,
   parseBaselineServiceRow,
+  parseRecentDeniedRow,
   parseRecentSecretReadRow,
   secretReadAnomalies,
   type PrincipalBaseline,
+  type RecentDeniedRow,
   type RecentSecretReadRow,
 } from './src/baselines';
 import {
@@ -379,6 +383,18 @@ async function runRecentSecretReads(
   return rows.map((row, index) => parseRecentSecretReadRow(row.Data || [], index + 2));
 }
 
+async function runRecentDenied(
+  config: AnalyzerConfig,
+  dependencies: AnalyzerDependencies
+): Promise<RecentDeniedRow[]> {
+  const rows = await runAnalyzerQuery(
+    buildRecentDeniedQuery(config.athenaDatabase).sql,
+    config,
+    dependencies
+  );
+  return rows.map((row, index) => parseRecentDeniedRow(row.Data || [], index + 2));
+}
+
 // Refresh the stored per-principal baselines from the baseline window, then
 // fall back to the stored items (while still fresh) when the refresh fails;
 // an unreadable store leaves the fixed cold-start thresholds in charge.
@@ -486,6 +502,9 @@ async function detectAnomalies(
   const observedAt = dependencies.now().toISOString();
   const runId = randomUUID();
   let written = 0;
+  // Principal+IP pairs the per-day detector already flagged: the stored
+  // profile's weekly view skips them, so one incident never writes twice.
+  const perDayDeniedPairs = new Set<string>();
 
   const writeNodes = async (records: AnomalyRecord[]): Promise<void> => {
     if (records.length === 0) return;
@@ -511,6 +530,9 @@ async function detectAnomalies(
         rows.map((row, index) => parseDeniedCountRow(row.Data || [], index + 2)),
         new Date(observedAt)
       );
+      for (const record of records) {
+        perDayDeniedPairs.add(`${record.principalArn}\0${record.sourceIp}`);
+      }
     } else {
       const parsed = rows.map((row, index) =>
         parseAnomalyRow(anomalyQuery.type, row.Data || [], index + 2)
@@ -527,19 +549,28 @@ async function detectAnomalies(
     await writeNodes(records);
   }
 
-  // Stored-baseline deviations: the recent week's secret reads measured
-  // against each principal's own stored history, refreshed first so the
-  // comparison uses the latest. The AccessDenied detector keeps its own
-  // per-day comparison; this profile is what scores secret reads.
-  const recentReads = await runRecentSecretReads(config, dependencies);
-  const readPrincipals = [...new Set(recentReads.map((row) => row.principalArn))];
-  const baselines = await refreshBaselines(days, config, dependencies, readPrincipals);
+  // Stored-baseline deviations: the recent week measured against each
+  // principal's own stored history, refreshed first so the comparison uses
+  // the latest. Secret reads are scored from the profile; denied spikes keep
+  // the per-day detector above and add the profile's weekly view for the
+  // pairs it did not flag.
+  const [recentReads, recentDenied] = [
+    await runRecentSecretReads(config, dependencies),
+    await runRecentDenied(config, dependencies),
+  ];
+  const principals = [...new Set([...recentReads, ...recentDenied].map((row) => row.principalArn))];
+  const baselines = await refreshBaselines(days, config, dependencies, principals);
   const deviations = await applyBlastRadii(
-    secretReadAnomalies(recentReads, baselines),
+    [
+      ...secretReadAnomalies(recentReads, baselines),
+      ...deniedAnomalies(recentDenied, baselines).filter(
+        (record) => !perDayDeniedPairs.has(`${record.principalArn}\0${record.sourceIp}`)
+      ),
+    ],
     config,
     dependencies
   );
-  logger.info(`Stored-baseline secret-read deviations: ${deviations.length}`);
+  logger.info(`Stored-baseline deviations: ${deviations.length}`);
   await writeNodes(deviations);
 
   // The model-invocation input is optional and runs only when the deploy

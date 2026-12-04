@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Denied spikes on the stored baseline profile
+
+### Added
+
+- **Stored-profile AccessDenied spikes** (phase B): the analyzer's per-principal baseline now carries the denied volume statistics (daily mean and spread over the baseline window) alongside the IP/service/hour history, and a new recent-week query measures each principal+IP's denied total against the profile — expected = max(20, 7 × (mean + std)); the fixed floor alone during cold start — with score anchors 0.5 + ratio/8 (capped at 1) for the baseline method and volume/(2 × floor) for the threshold method. Records carry `deviation_score`/`deviation_method`/`baseline_sample_days`/`baseline_expected` and flow into the blast-radius joint factor. The per-day detector keeps its own day-granular comparison and runs first: pairs it already flagged are skipped, so one incident never writes twice. The baseline activity query (and the stored item) gains the denied counts; items stored before the fields existed read as zero until the next refresh.
+
 ## [Unreleased] - Access page: Cognito members
 
 ### Added
