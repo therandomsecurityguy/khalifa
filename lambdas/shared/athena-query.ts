@@ -88,3 +88,17 @@ export async function fetchAthenaRows(
 
   return rows;
 }
+
+// The whole loop for callers that do not need the execution id: start, poll
+// to completion, then page the raw rows.
+export async function runAthenaRows(
+  query: string,
+  config: AthenaQueryConfig,
+  athenaClient: AthenaClient,
+  sleep: (milliseconds: number) => Promise<void>,
+  signal?: AbortSignal
+): Promise<Row[]> {
+  const executionId = await startAthenaQuery(query, config, athenaClient);
+  await waitForAthenaQuery(executionId, athenaClient, sleep, signal);
+  return fetchAthenaRows(executionId, athenaClient);
+}

@@ -1,5 +1,10 @@
 import { AthenaClient, type Row } from '@aws-sdk/client-athena';
-import { fetchAthenaRows, startAthenaQuery, waitForAthenaQuery } from '../shared/athena-query';
+import {
+  fetchAthenaRows,
+  runAthenaRows,
+  startAthenaQuery,
+  waitForAthenaQuery,
+} from '../shared/athena-query';
 import {
   BatchGetItemCommand,
   BatchWriteItemCommand,
@@ -274,19 +279,18 @@ function buildUsageQuery(days: number, database: string): string {
 
 // The shared Athena run-loop: start, poll to completion, then page the raw
 // rows (one header row skipped per page).
-async function runAthenaRows(
+function runAnalyzerQuery(
   query: string,
   config: AnalyzerConfig,
   dependencies: AnalyzerDependencies
 ): Promise<Row[]> {
-  const executionId = await startAthenaQuery(query, config, dependencies.athenaClient);
-  await waitForAthenaQuery(
-    executionId,
+  return runAthenaRows(
+    query,
+    config,
     dependencies.athenaClient,
     dependencies.sleep,
     dependencies.signal
   );
-  return fetchAthenaRows(executionId, dependencies.athenaClient);
 }
 
 async function fetchQueryResults(
@@ -367,7 +371,7 @@ async function runRecentSecretReads(
   config: AnalyzerConfig,
   dependencies: AnalyzerDependencies
 ): Promise<RecentSecretReadRow[]> {
-  const rows = await runAthenaRows(
+  const rows = await runAnalyzerQuery(
     buildRecentReadsQuery(config.athenaDatabase).sql,
     config,
     dependencies
@@ -388,7 +392,7 @@ async function refreshBaselines(
   try {
     const rows: Row[][] = [];
     for (const query of buildBaselineQueries(config.athenaDatabase, days)) {
-      rows.push(await runAthenaRows(query.sql, config, dependencies));
+      rows.push(await runAnalyzerQuery(query.sql, config, dependencies));
     }
     const activity = rows[0].map((row, index) =>
       parseBaselineActivityRow(row.Data || [], index + 2)
@@ -497,7 +501,7 @@ async function detectAnomalies(
     days,
     config.canaryPrincipalArns
   )) {
-    const rows = await runAthenaRows(anomalyQuery.sql, config, dependencies);
+    const rows = await runAnalyzerQuery(anomalyQuery.sql, config, dependencies);
     // The denied-spike query returns daily counts, not finished anomalies:
     // the deviation decision (baseline mean and spread, floor, cold-start
     // fallback) runs here so it is testable against historical windows.
@@ -562,7 +566,7 @@ async function detectInvocationAnomalies(
   dependencies: AnalyzerDependencies,
   observedAt: string
 ): Promise<AnomalyRecord[]> {
-  const rows = await runAthenaRows(
+  const rows = await runAnalyzerQuery(
     buildInvocationVolumeQuery(config.athenaDatabase, config.modelInvocationLogsTable),
     config,
     dependencies
