@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {
   getPropertyValues,
+  getReadableSecrets,
   getResourceLabels,
   getResourceProperties,
   searchResources,
@@ -19,6 +20,7 @@ jest.mock('next/navigation', () => ({
 jest.mock('@/lib/api', () => ({
   ...jest.requireActual('@/lib/api'),
   getPropertyValues: jest.fn(),
+  getReadableSecrets: jest.fn(),
   getResourceLabels: jest.fn(),
   getResourceProperties: jest.fn(),
   searchResources: jest.fn(),
@@ -28,6 +30,7 @@ const mockedLabels = getResourceLabels as jest.MockedFunction<typeof getResource
 const mockedSearch = searchResources as jest.MockedFunction<typeof searchResources>;
 const mockedProperties = getResourceProperties as jest.MockedFunction<typeof getResourceProperties>;
 const mockedValues = getPropertyValues as jest.MockedFunction<typeof getPropertyValues>;
+const mockedReadable = getReadableSecrets as jest.MockedFunction<typeof getReadableSecrets>;
 
 describe('ResourcesPage search', () => {
   beforeEach(() => {
@@ -44,6 +47,7 @@ describe('ResourcesPage search', () => {
       .mockReset()
       .mockResolvedValue({ properties: ['account_id', 'is_admin_role', 'name'] });
     mockedValues.mockReset().mockResolvedValue({ values: [], more: false });
+    mockedReadable.mockReset().mockResolvedValue({ through: [], items: [], truncated: false });
   });
 
   it('offers the labels in the graph with their counts', async () => {

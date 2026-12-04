@@ -27,6 +27,7 @@ import type {
   AttackScenarioDetail,
   AttackScenarioRunResponse,
   RuleQualityResponse,
+  ReadableSecrets,
   SecretDetail,
   SecretInventory,
   SecretReaderCounts,
@@ -254,6 +255,13 @@ async function request<T>(
 
 export function getSession(options: RequestOptions = {}): Promise<Session> {
   return request('/session', options);
+}
+
+export function getReadableSecrets(
+  arn: string,
+  options: RequestOptions = {}
+): Promise<ReadableSecrets> {
+  return request(`/identity/readable-secrets/${encodeURIComponent(arn)}`, options);
 }
 
 export function getAccess(options: RequestOptions = {}): Promise<AccessResponse> {

@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Readable-secrets card
+
+### Added
+
+- **`GET /identity/readable-secrets/{principal}`** (Viewer+): IAM role/user/group, Lambda function, or EC2 instance ARNs only (400/404 otherwise). The subject's identity policies, together with its groups' (a user) or its role's (a workload), are judged in the subject's own account: an Allow from any grants, an unconditional Deny from any refuses, and each grant carries the group/role it comes `through`; conditions, permission boundaries, SCPs, key policies, and resource policies are not evaluated. Names and ARNs only, pending-deletion secrets excluded. The resources page gains the **Secrets it can read** card for those five labels — broadest grants first, with the via group/role, scope badges, and explicit states for a workload with no role in the graph or nothing readable. The graph reads (`secretSubject`, `identityReaderRows`, `accountSecrets`) land on our generalized reader-rows matcher from slice 3b.
+
 ## [Unreleased] - Flow analyzer on the shared Athena loop
 
 ### Changed

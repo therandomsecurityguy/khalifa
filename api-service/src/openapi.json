@@ -1197,6 +1197,49 @@
         }
       }
     },
+    "/identity/readable-secrets/{principal}": {
+      "get": {
+        "tags": ["Secrets"],
+        "operationId": "getReadableSecrets",
+        "summary": "Secrets one principal (or its groups / its role) can read",
+        "description": "Requires **Viewer**. Accepts an IAM role, IAM user, IAM group, Lambda function, or EC2 instance ARN (400 otherwise; 404 when not in the graph). Identity policies of the subject and, for a user, its groups, or, for a workload, its role, are judged together in the subject's own account: an Allow from any of them grants and an unconditional Deny from any refuses. Conditions, permission boundaries, SCPs, key policies, and resource policies are not evaluated; names and ARNs only are returned. `through` names the groups/role included besides the subject.",
+        "parameters": [
+          {
+            "name": "principal",
+            "in": "path",
+            "required": true,
+            "description": "IAM role, user, group, Lambda function, or EC2 instance ARN.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`through`, `items` (id, name, accountId, region, mayBeDenied, grants with scope and `via`), `truncated`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/secrets": {
       "get": {
         "tags": ["Secrets"],
