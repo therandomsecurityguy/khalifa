@@ -47,7 +47,8 @@ env:
 jobs:
   graph-queries:
     name: Rule queries on Gremlin Server
-    runs-on: ubuntu-24.04
+    # Same routing as CI: the Mac for trusted events, hosted for forks.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-24.04' || fromJSON('["self-hosted", "khalifa-mac"]') }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -57,6 +58,16 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: macOS toolchain
+        if: runner.os == 'macOS'
+        run: |
+          # The launchd runner starts with a minimal PATH: expose Docker
+          # (OrbStack) and Homebrew to the Gremlin steps.
+          {
+            echo "/usr/local/bin"
+            echo "/opt/homebrew/bin"
+          } >> "$GITHUB_PATH"
 
       - name: Validate Gremlin image pin
         # The repository variable may override the default; it must stay

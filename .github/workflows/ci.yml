@@ -19,7 +19,10 @@ concurrency:
 jobs:
   quality:
     name: Quality and artifacts
-    runs-on: ubuntu-24.04
+    # Trusted events (pushes, same-repo PRs, manual runs) use the self-hosted
+    # Mac; fork PRs stay on GitHub-hosted runners so untrusted workflow code
+    # never executes on the Mac.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-24.04' || fromJSON('["self-hosted", "khalifa-mac"]') }}
     timeout-minutes: 30
     env:
       NODE_OPTIONS: --max-old-space-size=12288
@@ -74,22 +77,48 @@ jobs:
   containers:
     name: Container smoke tests
     needs: quality
-    runs-on: ubuntu-24.04
+    # Same routing as quality: the Mac for trusted events, hosted for forks.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-24.04' || fromJSON('["self-hosted", "khalifa-mac"]') }}
     timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: macOS toolchain
+        if: runner.os == 'macOS'
+        run: |
+          # The launchd runner starts with a minimal PATH: expose Docker
+          # (OrbStack) and Homebrew to the smoke script's steps.
+          {
+            echo "/usr/local/bin"
+            echo "/opt/homebrew/bin"
+          } >> "$GITHUB_PATH"
 
       - name: Build and smoke test
         run: bash scripts/smoke-containers.sh
 
   deployment:
     name: Deployment modules
-    runs-on: ubuntu-24.04
+    # Same routing as quality: the Mac for trusted events, hosted for forks.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) && 'ubuntu-24.04' || fromJSON('["self-hosted", "khalifa-mac"]') }}
     timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: macOS toolchain
+        if: runner.os == 'macOS'
+        run: |
+          # The launchd runner starts with a minimal PATH: expose Docker
+          # (OrbStack), Homebrew, GNU coreutils (a real `timeout`), and
+          # ~/.local/bin (per-run tool installs) to later steps.
+          {
+            echo "/usr/local/bin"
+            echo "/opt/homebrew/bin"
+            echo "/opt/homebrew/opt/coreutils/libexec/gnubin"
+            echo "$HOME/.local/bin"
+          } >> "$GITHUB_PATH"
+          mkdir -p "$HOME/.local/bin"
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
@@ -104,21 +133,40 @@ jobs:
 
       - name: Setup kind
         run: |
-          curl --fail --location --silent --show-error \
-            https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64 \
-            --output /tmp/kind-linux-amd64
-          echo 'aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  /tmp/kind-linux-amd64' | sha256sum --check
-          sudo install /tmp/kind-linux-amd64 /usr/local/bin/kind
+          set -euo pipefail
+          if [[ "${RUNNER_OS}" == "macOS" ]]; then
+            curl --fail --location --silent --show-error \
+              https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-darwin-arm64 \
+              --output /tmp/kind-darwin-arm64
+            echo '0c8c7dbe5e23594a198b786c4bc13dacc101fa6196b0cb0b23a1ca44e61f4b4f  /tmp/kind-darwin-arm64' | sha256sum --check
+            install -m 0755 /tmp/kind-darwin-arm64 "$HOME/.local/bin/kind"
+          else
+            curl --fail --location --silent --show-error \
+              https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64 \
+              --output /tmp/kind-linux-amd64
+            echo 'aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  /tmp/kind-linux-amd64' | sha256sum --check
+            sudo install /tmp/kind-linux-amd64 /usr/local/bin/kind
+          fi
           kind version
 
       - name: Install kubeconform
         run: |
-          curl --fail --location --silent --show-error \
-            https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz \
-            --output /tmp/kubeconform.tar.gz
-          echo '9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883  /tmp/kubeconform.tar.gz' | sha256sum --check
-          tar --extract --gzip --file /tmp/kubeconform.tar.gz --directory /tmp kubeconform
-          sudo install /tmp/kubeconform /usr/local/bin/kubeconform
+          set -euo pipefail
+          if [[ "${RUNNER_OS}" == "macOS" ]]; then
+            curl --fail --location --silent --show-error \
+              https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-darwin-arm64.tar.gz \
+              --output /tmp/kubeconform.tar.gz
+            echo 'f84f4dfbebf4a6b0b230385fa065a39ea35e02608c2b50d025dcf64775a69d67  /tmp/kubeconform.tar.gz' | sha256sum --check
+            tar -xzf /tmp/kubeconform.tar.gz -C /tmp kubeconform
+            install -m 0755 /tmp/kubeconform "$HOME/.local/bin/kubeconform"
+          else
+            curl --fail --location --silent --show-error \
+              https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz \
+              --output /tmp/kubeconform.tar.gz
+            echo '9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883  /tmp/kubeconform.tar.gz' | sha256sum --check
+            tar --extract --gzip --file /tmp/kubeconform.tar.gz --directory /tmp kubeconform
+            sudo install /tmp/kubeconform /usr/local/bin/kubeconform
+          fi
 
       - name: Validate modules
         run: bash scripts/validate-deployment-modules.sh
