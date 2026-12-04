@@ -290,6 +290,28 @@ describe('riskInputFromPath observed reachability', () => {
   });
 });
 
+describe('riskInputFromPath ioc contact', () => {
+  test('flags a known-bad observed endpoint and adds the threat-intel bonus', () => {
+    const input = riskInputFromPath([
+      {
+        id: 'ec2',
+        label: 'Ec2Instance',
+        properties: { is_internet_exposed: true, ioc_contact: true },
+      },
+    ]);
+    expect(input.iocContact).toBe(true);
+    expect(computeRiskScore(input).factors.threatIntelContribution).toBe(10);
+  });
+
+  test('leaves the flag unset without the fact', () => {
+    const input = riskInputFromPath([
+      { id: 'ec2', label: 'Ec2Instance', properties: { is_internet_exposed: true } },
+    ]);
+    expect(input.iocContact).toBeUndefined();
+    expect(computeRiskScore(input).factors.threatIntelContribution).toBe(0);
+  });
+});
+
 describe('threat-intel factor', () => {
   const base: RiskScoreInput = {
     exposureLevel: 'internet',

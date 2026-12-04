@@ -270,6 +270,26 @@ run "data_plane" {
   }
 
   assert {
+    condition = (
+      contains(
+        flatten([
+          for statement in jsondecode(aws_iam_role_policy.cloudtrail_analyzer.policy).Statement :
+          statement.Action if statement.Sid == "ThreatIndicatorsRead"
+        ]),
+        "dynamodb:BatchGetItem"
+      ) &&
+      contains(
+        flatten([
+          for statement in jsondecode(aws_iam_role_policy.cloudtrail_analyzer.policy).Statement :
+          statement.Resource if statement.Sid == "ThreatIndicatorsRead"
+        ]),
+        aws_dynamodb_table.threat_indicators.arn
+      )
+    )
+    error_message = "The flow analyzer's role may read the threat-indicator store for endpoint matching, and only read it."
+  }
+
+  assert {
     condition = one([
       for statement in jsondecode(aws_iam_role_policy.cloudtrail_analyzer.policy).Statement :
       statement if statement.Sid == "NeptuneRead"

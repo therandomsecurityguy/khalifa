@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - IOC matching on flow observations
+
+### Added
+
+- **Known-bad endpoint flags on observed traffic** (phase C): the flow-log analyzer looks up the remote senders it aggregated against the `ThreatIndicators` store (the Feodo feed and operator lists share it), bounded at 500 unique addresses per run and best-effort — an unreadable store leaves citations unflagged and never fails the run. Matched citations carry `ioc_contact: true`; the collector lifts that to an `ioc_contact` vertex property (cleared when the next observation has no flagged endpoint), and path scoring treats it as a threat-intel fact (+10, the same flat bonus as a customer indicator match). The attack-graph flags raise it to a risk-level "Known-bad endpoint in observed traffic". Deployment: the analyzer role (shared with the flow analyzer command) gains read-only `dynamodb:BatchGetItem` on the indicator table, pinned by the data-plane test; `THREAT_INDICATORS_TABLE` is the on/off switch (unset = matching off).
+
 ## [Unreleased] - Denied spikes on the stored baseline profile
 
 ### Added

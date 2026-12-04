@@ -1132,6 +1132,12 @@ async function collectEc2(
           // Bounded citation for attack-path hops (address/bytes/flows/last_seen).
           node.properties.observed_endpoints = JSON.stringify(observation.endpoints);
         }
+        if (observation.endpoints?.some((endpoint) => endpoint.ioc_contact === true)) {
+          node.properties.ioc_contact = true;
+        } else {
+          // A cleared indicator must not keep the vertex looking contacted.
+          node.clearProperties = [...(node.clearProperties ?? []), 'ioc_contact'];
+        }
       }
     }
   }

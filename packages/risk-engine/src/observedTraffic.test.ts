@@ -29,6 +29,15 @@ describe('parseObservedEndpoints', () => {
       )
     ).toHaveLength(5);
   });
+
+  it('reads the known-bad flag from citations', () => {
+    expect(
+      parseObservedEndpoints([
+        { address: '203.0.113.7', ioc_contact: true },
+        { address: '198.51.100.9' },
+      ])
+    ).toEqual([{ address: '203.0.113.7', iocContact: true }, { address: '198.51.100.9' }]);
+  });
 });
 
 describe('observedTrafficFromPath', () => {

@@ -95,7 +95,10 @@ export function computeRiskScore(input: RiskScoreInput): RiskScoreOutput {
     crownJewelContribution += pathPenalty;
   }
 
-  const threatIntelContribution = input.threatIntel?.indicators?.length ? THREAT_INTEL_BONUS : 0;
+  const threatIntelContribution =
+    (input.threatIntel?.indicators?.length ?? 0) > 0 || input.iocContact === true
+      ? THREAT_INTEL_BONUS
+      : 0;
 
   let exploitabilityContribution = 0;
   if (input.exploitability) {
@@ -283,6 +286,7 @@ export function riskInputFromPath(path: GraphVertex[]): RiskScoreInput {
   let exploitAvailable = false;
   let reachabilityRestricted = false;
   let reachabilityObserved = false;
+  let iocContact = false;
   const attackPathLength = path.length;
 
   for (const v of path) {
@@ -297,6 +301,11 @@ export function riskInputFromPath(path: GraphVertex[]): RiskScoreInput {
     }
     if (v.properties?.traffic_observed === true) {
       reachabilityObserved = true;
+    }
+    // Observed traffic that touched a known-bad endpoint (the indicator store
+    // the feeds and operator lists share) is a threat-intel fact about the path.
+    if (v.properties?.ioc_contact === true) {
+      iocContact = true;
     }
     // Amazon Inspector findings on the path (collector writes them as
     // Vulnerability vertices): the highest CVSS and whether an exploit is known.
@@ -349,5 +358,6 @@ export function riskInputFromPath(path: GraphVertex[]): RiskScoreInput {
       : {}),
     ...(reachabilityRestricted ? { reachabilityRestricted: true } : {}),
     ...(reachabilityObserved ? { reachabilityObserved: true } : {}),
+    ...(iocContact ? { iocContact: true } : {}),
   };
 }

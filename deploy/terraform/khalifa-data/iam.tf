@@ -560,6 +560,14 @@ resource "aws_iam_role_policy" "cloudtrail_analyzer" {
           ]
           Resource = [local.neptune_resource_arn]
         },
+        {
+          # The flow-log analyzer command shares this role and flags observed
+          # endpoints against the threat-indicator store; read-only.
+          Sid      = "ThreatIndicatorsRead"
+          Effect   = "Allow"
+          Action   = ["dynamodb:BatchGetItem"]
+          Resource = [aws_dynamodb_table.threat_indicators.arn]
+        },
       ],
       local.cloudtrail_enabled ? [
         {
