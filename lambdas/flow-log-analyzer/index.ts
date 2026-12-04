@@ -1,9 +1,5 @@
-import {
-  AthenaClient,
-  GetQueryExecutionCommand,
-  GetQueryResultsCommand,
-  StartQueryExecutionCommand,
-} from '@aws-sdk/client-athena';
+import { AthenaClient } from '@aws-sdk/client-athena';
+import { fetchAthenaRows, startAthenaQuery, waitForAthenaQuery } from '../shared/athena-query';
 import { DynamoDBClient, BatchWriteItemCommand } from '@aws-sdk/client-dynamodb';
 import { marshall } from '@aws-sdk/util-dynamodb';
 import type { AttributeValue } from '@aws-sdk/client-dynamodb';
@@ -61,10 +57,6 @@ interface AnalyzerConfig {
   trafficObservationsTable: string;
   observationDays: number;
   endpointsPerInterface: number;
-}
-
-interface Row {
-  Data?: { VarCharValue?: string }[];
 }
 
 interface AnalyzerDependencies {
@@ -138,18 +130,18 @@ export async function analyzeFlowLogs(
   const days = validateObservationDays(event.days ?? config.observationDays);
   logger.info(`Starting flow-log analysis for last ${days} days`);
 
-  const queryExecutionId = await startQuery(
+  const queryExecutionId = await startAthenaQuery(
     buildTrafficQuery(config.athenaDatabase, days),
     config,
     dependencies.athenaClient
   );
-  await waitForQuery(
+  await waitForAthenaQuery(
     queryExecutionId,
     dependencies.athenaClient,
     dependencies.sleep,
     dependencies.signal
   );
-  const rows = await fetchRawRows(queryExecutionId, dependencies.athenaClient);
+  const rows = await fetchAthenaRows(queryExecutionId, dependencies.athenaClient);
   const parsed = rows.map((row, index) => parseTrafficRow(row.Data || [], index + 2));
   const truncated = parsed.length > MAX_OBSERVATIONS;
   if (truncated) {
@@ -200,18 +192,18 @@ async function collectEndpointEvidence(
 ): Promise<EndpointEvidence> {
   const endpoints = new Map<string, TrafficEndpoint[]>();
   try {
-    const queryExecutionId = await startQuery(
+    const queryExecutionId = await startAthenaQuery(
       buildEndpointQuery(config.athenaDatabase, days, config.endpointsPerInterface),
       config,
       dependencies.athenaClient
     );
-    await waitForQuery(
+    await waitForAthenaQuery(
       queryExecutionId,
       dependencies.athenaClient,
       dependencies.sleep,
       dependencies.signal
     );
-    const rows = await fetchRawRows(queryExecutionId, dependencies.athenaClient);
+    const rows = await fetchAthenaRows(queryExecutionId, dependencies.athenaClient);
     const parsed = rows.map((row, index) => parseEndpointRow(row.Data || [], index + 2));
     const truncated = parsed.length > MAX_ENDPOINT_ROWS;
     if (truncated) {
@@ -305,68 +297,4 @@ async function writeObservations(
       }
     }
   }
-}
-
-async function startQuery(
-  query: string,
-  config: AnalyzerConfig,
-  athenaClient: AthenaClient
-): Promise<string> {
-  const result = await athenaClient.send(
-    new StartQueryExecutionCommand({
-      QueryString: query,
-      ResultConfiguration: { OutputLocation: config.athenaResultsLocation },
-      WorkGroup: config.athenaWorkgroup,
-    })
-  );
-  if (!result.QueryExecutionId) {
-    throw new Error('Failed to start Athena query: response did not include a query execution ID');
-  }
-  return result.QueryExecutionId;
-}
-
-async function waitForQuery(
-  executionId: string,
-  athenaClient: AthenaClient,
-  sleep: (milliseconds: number) => Promise<void>,
-  signal?: AbortSignal
-): Promise<void> {
-  const maxAttempts = 50;
-  const delayMs = 5000;
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    if (signal?.aborted) throw new Error('Flow-log analysis aborted');
-    const result = await athenaClient.send(
-      new GetQueryExecutionCommand({ QueryExecutionId: executionId })
-    );
-    const state = result.QueryExecution?.Status?.State;
-    if (state === 'SUCCEEDED') return;
-    if (state === 'FAILED' || state === 'CANCELLED') {
-      throw new Error(`Athena query ${state}: ${result.QueryExecution?.Status?.StateChangeReason}`);
-    }
-    if (state !== 'QUEUED' && state !== 'RUNNING') {
-      throw new Error(`Athena query returned unexpected state: ${state || 'missing'}`);
-    }
-    await sleep(delayMs);
-  }
-  throw new Error('Athena query timed out');
-}
-
-async function fetchRawRows(executionId: string, athenaClient: AthenaClient): Promise<Row[]> {
-  const rows: Row[] = [];
-  let nextToken: string | undefined;
-  let isFirstRow = true;
-  do {
-    const response = await athenaClient.send(
-      new GetQueryResultsCommand({ QueryExecutionId: executionId, NextToken: nextToken })
-    );
-    for (const row of (response.ResultSet?.Rows || []) as Row[]) {
-      if (isFirstRow) {
-        isFirstRow = false;
-        continue;
-      }
-      rows.push({ Data: row.Data || [] });
-    }
-    nextToken = response.NextToken;
-  } while (nextToken);
-  return rows;
 }

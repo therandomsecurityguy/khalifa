@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Flow analyzer on the shared Athena loop
+
+### Changed
+
+- The flow-log analyzer now runs on `lambdas/shared/athena-query.ts` (start/poll/page) instead of its own copy, completing the tier-2 #11 dedupe; the shared module gains `runAthenaRows` (the whole loop for callers that do not need the execution id), which the CloudTrail analyzer's wrapper now delegates to. Behavior is unchanged apart from the abort message, which is the shared `Athena analysis aborted` for both analyzers.
+
 ## [Unreleased] - Access page (RBAC assignment model)
 
 ### Added
