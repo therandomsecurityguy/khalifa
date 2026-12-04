@@ -93,6 +93,32 @@ describe('API route registration', () => {
     );
   });
 
+  it('serves readable secrets to viewers, behind the ARN check and the expensive-query limit', () => {
+    const routeIndex = stack.findIndex(
+      (layer) => layer.route?.path === '/identity/readable-secrets/*principal'
+    );
+    expect(routeIndex).toBeGreaterThanOrEqual(0);
+    const handlers = stack[routeIndex].route.stack.map((layer: any) => layer.handle);
+    expect(handlers).toHaveLength(4);
+    expect(handlers[1]).toBe(requireViewer);
+    expect(handlers[2]).toBe(expensiveRateLimiter);
+    const validate = handlers[0];
+    const res: any = { status: jest.fn(() => res), json: jest.fn() };
+    const next = jest.fn();
+    validate({ params: { principal: 'g.V().drop()' } }, res, next);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(next).not.toHaveBeenCalled();
+    validate({ params: { principal: 'arn:aws:iam::111122223333:user/alice' } }, res, next);
+    expect(next).toHaveBeenCalledTimes(1);
+    const layer = stack[routeIndex];
+    expect(
+      layer.match('/identity/readable-secrets/arn:aws:lambda:us-west-2:111122223333:function:fn')
+    ).toBe(true);
+    expect(layer.params.principal.join('/')).toBe(
+      'arn:aws:lambda:us-west-2:111122223333:function:fn'
+    );
+  });
+
   it('lists attack scenarios to viewers and gates running one behind the expensive limit', () => {
     const listIndex = stack.findIndex((layer) => layer.route?.path === '/attack-scenarios');
     const listHandlers = stack[listIndex].route.stack.map((layer: any) => layer.handle);

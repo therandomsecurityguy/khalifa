@@ -66,6 +66,7 @@ const MAX_VALUES = 50;
 const LABEL_COUNT_TIMEOUT_MS = 120_000;
 const ATTACK_PATH_TIMEOUT_MS = 5_000;
 const SECRET_READERS_TIMEOUT_MS = 10_000;
+const SECRET_SUBJECT_LABELS = ['IamRole', 'IamUser', 'IamGroup', 'LambdaFunction', 'Ec2Instance'];
 const MAX_HOP_EXPANSION = 50;
 
 const ACCESS_EDGES = ['EXPOSES', 'HAS_IAM_ROLE', 'ATTACHED_TO', 'CONTAINS', 'GRANTS'];
@@ -765,6 +766,91 @@ export class NeptuneClient {
       limit,
       'grants_data_read'
     );
+  }
+
+  // Statements attached to a specific set of identities (a user and its
+  // groups, or a workload's role): the readable-secrets lookup's half.
+  async identityReaderRows(
+    ids: string[],
+    limit: number
+  ): Promise<{
+    rows: ReaderRow[];
+    truncated: boolean;
+  }> {
+    if (ids.length === 0) return { rows: [], truncated: false };
+    return this.readerRows((g) => g.V(...ids).hasLabel('IamRole', 'IamUser', 'IamGroup'), limit);
+  }
+
+  // A role, user, group, Lambda function or EC2 instance, with the identities
+  // whose policies decide what it can read: itself, a user's groups, or a
+  // workload's role. Null when the vertex is none of these.
+  async secretSubject(
+    id: string,
+    limit: number
+  ): Promise<{
+    label: string;
+    identities: Array<{ id: string; name: string; label: string }>;
+    truncated: boolean;
+  } | null> {
+    const results = await this.executeTraversal((g) =>
+      g
+        .V(id)
+        .hasLabel(...SECRET_SUBJECT_LABELS)
+        .limit(1)
+        .project('label', 'identities')
+        .by(t.label)
+        .by(
+          __.union(
+            __.hasLabel('IamRole', 'IamUser', 'IamGroup'),
+            __.hasLabel('IamUser').out('MEMBER_OF').hasLabel('IamGroup'),
+            __.hasLabel('LambdaFunction', 'Ec2Instance').out('HAS_IAM_ROLE').hasLabel('IamRole')
+          )
+            .dedup()
+            .limit(limit + 1)
+            .project('id', 'name', 'label')
+            .by(t.id)
+            .by(textValue('id'))
+            .by(t.label)
+            .fold()
+        )
+    );
+    const row = results[0];
+    if (!row) return null;
+    const identities = listValue(getMapValue(row, 'identities')).map((identity) => ({
+      id: stringValue(getMapValue(identity, 'id')),
+      name: stringValue(getMapValue(identity, 'name')),
+      label: stringValue(getMapValue(identity, 'label')),
+    }));
+    return {
+      label: stringValue(getMapValue(row, 'label')),
+      identities: identities.slice(0, limit).filter((identity) => identity.id),
+      truncated: identities.length > limit,
+    };
+  }
+
+  // Live secrets in one account, by id and name, for the readable lookup.
+  async accountSecrets(
+    accountId: string,
+    limit: number
+  ): Promise<{ secrets: Array<{ id: string; name: string }>; truncated: boolean }> {
+    const results = await this.executeTraversal((g) =>
+      g
+        .V()
+        .hasLabel('Secret')
+        .has('account_id', accountId)
+        .hasNot(PENDING_DELETION_PROPERTY)
+        .order()
+        .by(t.id)
+        .limit(limit + 1)
+        .project('id', 'name')
+        .by(t.id)
+        .by(textValue('name'))
+    );
+    const secrets = results.slice(0, limit).map((row) => {
+      const id = stringValue(getMapValue(row, 'id'));
+      return { id, name: stringValue(getMapValue(row, 'name')) || id };
+    });
+    return { secrets: secrets.filter((secret) => secret.id), truncated: results.length > limit };
   }
 
   private async readerRows(

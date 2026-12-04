@@ -304,3 +304,61 @@ export function secretReaders(
   const readers = readersFor(prepareStatements(rows, access), arn);
   return { readers: readers.slice(0, cap), truncated: readers.length > cap };
 }
+
+export interface ReadableSecretGrant extends ReaderGrant {
+  // The group or role that holds the grant, when it is not the principal itself.
+  via: { id: string; name: string; type: SecretReader['type'] } | null;
+}
+
+export interface ReadableSecret {
+  id: string;
+  name: string;
+  mayBeDenied: boolean;
+  grants: ReadableSecretGrant[];
+}
+
+// Secrets that the identities behind one principal (a user and its groups, or
+// a workload's role) can read, judged together: an Allow from any of them
+// grants it and an unconditional Deny from any of them refuses it. The
+// statements must come from those identities only. Broadest grants first.
+export function readableSecrets(
+  statements: PreparedStatements,
+  secrets: Array<{ id: string; name: string }>,
+  subjectId: string
+): ReadableSecret[] {
+  const readable: ReadableSecret[] = [];
+  for (const secret of secrets) {
+    let denied = false;
+    let mayBeDenied = false;
+    const grants: ReadableSecretGrant[] = [];
+    for (const statement of statements) {
+      const scope = scopeFor(statement, secret.id);
+      if (!scope) continue;
+      if (statement.effect === 'Deny') {
+        if (statement.conditional) mayBeDenied = true;
+        else denied = true;
+        continue;
+      }
+      for (const { principal, policyName: name, policyKind: kind } of statement.attachments) {
+        grants.push({
+          policyName: name,
+          policyKind: kind,
+          scope,
+          notAction: statement.notAction,
+          conditional: statement.conditional,
+          via:
+            principal.id === subjectId
+              ? null
+              : { id: principal.id, name: principal.name, type: principal.type },
+        });
+      }
+    }
+    if (denied || grants.length === 0) continue;
+    grants.sort((a, b) => SCOPE_RANK[a.scope] - SCOPE_RANK[b.scope]);
+    readable.push({ id: secret.id, name: secret.name, mayBeDenied, grants });
+  }
+  return readable.sort(
+    (a, b) =>
+      SCOPE_RANK[a.grants[0].scope] - SCOPE_RANK[b.grants[0].scope] || a.name.localeCompare(b.name)
+  );
+}

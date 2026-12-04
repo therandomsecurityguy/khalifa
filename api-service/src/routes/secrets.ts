@@ -3,7 +3,13 @@ import { DynamoDBIssueRepository, getRuleById } from '@khalifa/risk-engine';
 import { pathParam } from '../middleware/gremlin-validator';
 import { getApiNeptuneClient } from '../services/api-dependencies';
 import type { SecretRecord, SecretShare } from '../services/neptune-client';
-import { secretReaders, type SecretReader } from '../services/secret-readers';
+import {
+  secretReaders,
+  prepareStatements,
+  readableSecrets,
+  type ReadableSecret,
+  type SecretReader,
+} from '../services/secret-readers';
 import { secretReaderCounts } from '../services/secret-reader-counts';
 
 interface SecretReadersResult {
@@ -18,6 +24,8 @@ const issueStore = new DynamoDBIssueRepository();
 const MAX_SECRETS = 5_000;
 const MAX_READER_ROWS = 20_000;
 const MAX_READERS = 500;
+const MAX_IDENTITIES = 20;
+const MAX_READABLE = 500;
 // Rules whose issues name a secret among their resources. RULE-021's anomaly
 // vertex has no edge to the secret, so its issues never name one.
 const SECRET_RULES = ['RULE-010', 'RULE-032', 'RULE-033'];
@@ -195,5 +203,83 @@ export async function getSecret(
   } catch (error) {
     console.error('Error getting secret:', error);
     res.status(500).json({ code: 'INTERNAL_ERROR', message: 'Failed to get secret' });
+  }
+}
+
+// Principals and workloads whose readable secrets can be listed.
+const SUBJECT_ARN =
+  /^arn:aws(?:-[a-z]+)*:(?:iam::\d{12}:(?:role|user|group)\/[\x21-\x7e]{1,512}|lambda:[a-z0-9-]+:\d{12}:function:[\x21-\x7e]{1,512}|ec2:[a-z0-9-]+:\d{12}:instance\/i-[0-9a-f]{1,32})$/;
+
+interface ReadableSecretsResult {
+  // The groups or role whose policies were included, besides the principal's own.
+  through: Array<{ id: string; name: string; type: 'role' | 'user' | 'group' }>;
+  items: Array<ReadableSecret & { accountId: string; region: string }>;
+  truncated: boolean;
+}
+
+const IDENTITY_TYPES: Record<string, 'role' | 'user' | 'group'> = {
+  IamRole: 'role',
+  IamUser: 'user',
+  IamGroup: 'group',
+};
+
+// Secrets in the principal's own account that its identity policies, with its
+// groups' or its role's, allow it to read. Names and ARNs only.
+export async function getReadableSecrets(
+  req: Request<{ principal: string }>,
+  res: Response
+): Promise<void> {
+  const { principal } = req.params;
+  if (typeof principal !== 'string' || !SUBJECT_ARN.test(principal)) {
+    res.status(400).json({ code: 'BAD_REQUEST', message: 'Invalid principal ARN' });
+    return;
+  }
+  try {
+    const subject = await neptuneClient.secretSubject(principal, MAX_IDENTITIES);
+    if (!subject) {
+      res.status(404).json({ code: 'NOT_FOUND', message: 'Principal not found' });
+      return;
+    }
+    const accountId = principal.split(':')[4];
+    const identities = subject.identities.filter(
+      (identity) => identity.id.split(':')[4] === accountId && IDENTITY_TYPES[identity.label]
+    );
+    if (identities.length === 0) {
+      res.json({ through: [], items: [], truncated: subject.truncated });
+      return;
+    }
+    const [statements, accountSecrets] = await Promise.all([
+      neptuneClient.identityReaderRows(
+        identities.map((identity) => identity.id),
+        MAX_READER_ROWS
+      ),
+      neptuneClient.accountSecrets(accountId, MAX_SECRETS),
+    ]);
+    const readable = readableSecrets(
+      prepareStatements(statements.rows),
+      accountSecrets.secrets,
+      principal
+    );
+    const result: ReadableSecretsResult = {
+      through: identities
+        .filter((identity) => identity.id !== principal)
+        .map((identity) => ({
+          id: identity.id,
+          name: identity.name || identity.id.split('/').pop() || identity.id,
+          type: IDENTITY_TYPES[identity.label],
+        })),
+      items: readable
+        .slice(0, MAX_READABLE)
+        .map((secret) => ({ ...secret, accountId, region: regionOf(secret.id) })),
+      truncated:
+        subject.truncated ||
+        statements.truncated ||
+        accountSecrets.truncated ||
+        readable.length > MAX_READABLE,
+    };
+    res.json(result);
+  } catch (error) {
+    console.error('Secrets: readable lookup failed', error instanceof Error ? error.name : 'error');
+    res.status(500).json({ code: 'INTERNAL_ERROR', message: 'Failed to list readable secrets' });
   }
 }

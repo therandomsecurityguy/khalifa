@@ -1103,3 +1103,24 @@ export interface SecretDetail {
   // Null for SSM parameters, which this does not evaluate.
   readers: { items: SecretReader[]; truncated: boolean; unavailable: boolean } | null;
 }
+
+export interface ReadableSecretGrant extends SecretReaderGrant {
+  // The group or role that holds the grant; null when the principal holds it.
+  via: { id: string; name: string; type: SecretReader['type'] } | null;
+}
+
+export interface ReadableSecret {
+  id: string;
+  name: string;
+  accountId: string;
+  region: string;
+  mayBeDenied: boolean;
+  grants: ReadableSecretGrant[];
+}
+
+export interface ReadableSecrets {
+  // The groups or role whose policies were included, besides the principal's own.
+  through: Array<{ id: string; name: string; type: SecretReader['type'] }>;
+  items: ReadableSecret[];
+  truncated: boolean;
+}

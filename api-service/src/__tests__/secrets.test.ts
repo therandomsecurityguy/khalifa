@@ -5,6 +5,9 @@ const listSecretsQuery = jest.fn();
 const getSecretQuery = jest.fn();
 const secretReaderRows = jest.fn();
 const listSecretAccounts = jest.fn();
+const secretSubjectQuery = jest.fn();
+const identityReaderRows = jest.fn();
+const accountSecretsQuery = jest.fn();
 const getOpenIssuesByRule = jest.fn();
 
 jest.mock('@khalifa/risk-engine', () => ({
@@ -17,10 +20,14 @@ jest.mock('../services/api-dependencies', () => ({
     getSecret: getSecretQuery,
     secretReaderRows,
     listSecretAccounts,
+    secretSubject: secretSubjectQuery,
+    identityReaderRows,
+    accountSecrets: accountSecretsQuery,
   }),
 }));
 
 import {
+  getReadableSecrets,
   getSecret,
   listSecretReaderCounts,
   listSecrets,
@@ -561,5 +568,131 @@ describe('NeptuneClient.secretReaderRows', () => {
       },
     ]);
     expect(String(execute.mock.calls[0][0])).toContain('111122223333');
+  });
+});
+
+describe('GET /identity/readable-secrets/:principal', () => {
+  const USER = 'arn:aws:iam::111122223333:user/alice';
+  const GROUP = 'arn:aws:iam::111122223333:group/devs';
+
+  function request(principal: string) {
+    return { params: { principal } } as unknown as Request<{ principal: string }>;
+  }
+
+  const readableRow = (principalId: string, label: string) => ({
+    principal: { id: principalId, label, name: principalId.split('/').pop()!, admin: false },
+    policy: { type: 'inline', arn: '', name: 'policy-1' },
+    statement: {
+      id: 'stmt-1',
+      effect: 'Allow',
+      actions: JSON.stringify(['secretsmanager:GetSecretValue']),
+      notActions: null,
+      resources: JSON.stringify(['*']),
+      notResources: null,
+      conditional: false,
+    },
+  });
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('rejects anything but a role, user, group, function or instance ARN before reading the graph', async () => {
+    for (const arn of [
+      'arn:aws:secretsmanager:us-west-2:111122223333:secret:prod/x-Ab12',
+      'arn:aws:s3:::bucket',
+      'g.V().drop()',
+      `${USER}\n`,
+    ]) {
+      const res = response();
+      await getReadableSecrets(request(arn), res);
+      expect(res.statusCode).toBe(400);
+    }
+    expect(secretSubjectQuery).not.toHaveBeenCalled();
+  });
+
+  it('is not found when the graph has no such subject', async () => {
+    secretSubjectQuery.mockResolvedValue(null);
+    const res = response();
+    await getReadableSecrets(request(USER), res);
+    expect(res.statusCode).toBe(404);
+  });
+
+  it('lists readable secrets with the group grants come through', async () => {
+    secretSubjectQuery.mockResolvedValue({
+      label: 'IamUser',
+      identities: [
+        { id: USER, name: 'alice', label: 'IamUser' },
+        { id: GROUP, name: 'devs', label: 'IamGroup' },
+      ],
+      truncated: false,
+    });
+    identityReaderRows.mockResolvedValue({
+      rows: [readableRow(USER, 'IamUser'), readableRow(GROUP, 'IamGroup')],
+      truncated: false,
+    });
+    accountSecretsQuery.mockResolvedValue({
+      secrets: [{ id: SECRET, name: 'prod/api-key' }],
+      truncated: false,
+    });
+
+    const res = response();
+    await getReadableSecrets(request(USER), res);
+
+    expect(identityReaderRows).toHaveBeenCalledWith([USER, GROUP], 20_000);
+    expect(accountSecretsQuery).toHaveBeenCalledWith('111122223333', 5_000);
+    expect(res.body).toMatchObject({
+      through: [{ id: GROUP, name: 'devs', type: 'group' }],
+      truncated: false,
+      items: [
+        {
+          id: SECRET,
+          name: 'prod/api-key',
+          accountId: '111122223333',
+          region: 'us-west-2',
+        },
+      ],
+    });
+    // The subject's own grant first (no via), then the group's.
+    expect(res.body.items[0].grants.map((grant: any) => grant.via?.name ?? null)).toEqual([
+      null,
+      'devs',
+    ]);
+    expect(res.body.items[0].grants.every((grant: any) => grant.scope === 'all')).toBe(true);
+  });
+
+  it('says a workload with no role in the graph reads nothing', async () => {
+    const instance = 'arn:aws:ec2:us-west-2:111122223333:instance/i-0abc';
+    secretSubjectQuery.mockResolvedValue({
+      label: 'Ec2Instance',
+      identities: [{ id: instance, name: '', label: 'Ec2Instance' }],
+      truncated: false,
+    });
+
+    const res = response();
+    await getReadableSecrets(request(instance), res);
+
+    expect(res.body).toEqual({ through: [], items: [], truncated: false });
+    expect(identityReaderRows).not.toHaveBeenCalled();
+  });
+
+  it('propagates truncation and fails closed on graph errors', async () => {
+    secretSubjectQuery.mockResolvedValue({
+      label: 'IamUser',
+      identities: [{ id: USER, name: 'alice', label: 'IamUser' }],
+      truncated: true,
+    });
+    identityReaderRows.mockResolvedValue({
+      rows: [readableRow(USER, 'IamUser')],
+      truncated: false,
+    });
+    accountSecretsQuery.mockResolvedValue({ secrets: [], truncated: false });
+
+    const res = response();
+    await getReadableSecrets(request(USER), res);
+    expect(res.body.truncated).toBe(true);
+
+    secretSubjectQuery.mockRejectedValue(new Error('graph down'));
+    const failed = response();
+    await getReadableSecrets(request(USER), failed);
+    expect(failed.statusCode).toBe(500);
   });
 });

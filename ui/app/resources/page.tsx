@@ -40,6 +40,7 @@ import {
   Th,
 } from '@/components/ui';
 import { SearchSelect } from '@/components/search-select';
+import { READABLE_SECRET_SUBJECTS, ReadableSecretsCard } from '@/components/readable-secrets-card';
 
 // Every label at once; the API accepts it only with a property filter.
 const ALL_LABELS = '*';
@@ -123,6 +124,9 @@ function ResourceDetailView({ arn, depth }: { arn: string; depth: string }) {
                   ))}
                 </ul>
               </Card>
+            )}
+            {READABLE_SECRET_SUBJECTS.includes(detail.data.resource.label) && (
+              <ReadableSecretsCard arn={arn} label={detail.data.resource.label} />
             )}
             <section aria-busy={graph.status === 'loading'}>
               {graph.status === 'error' ? (

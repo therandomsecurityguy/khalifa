@@ -2,6 +2,7 @@ import {
   countReaders,
   isBroadReader,
   prepareStatements,
+  readableSecrets,
   readersFor,
   secretReaders,
   type ReaderRow,
@@ -212,5 +213,66 @@ describe('secretReaders', () => {
       ),
     ]);
     expect(readers.map((r) => r.name)).toEqual(['reads-it']);
+  });
+});
+
+describe('readableSecrets', () => {
+  const USER = 'arn:aws:iam::111122223333:user/alice';
+  const GROUP = 'arn:aws:iam::111122223333:group/devs';
+  const OTHER = 'arn:aws:secretsmanager:us-west-2:111122223333:secret:prod/other-Zz99Yy';
+  const SECRETS = [
+    { id: ARN, name: 'prod/payments/key' },
+    { id: OTHER, name: 'prod/other' },
+  ];
+
+  function identityRow(
+    id: string,
+    label: string,
+    statement: Partial<ReaderRow['statement']>
+  ): ReaderRow {
+    const base = row('x', statement);
+    return { ...base, principal: { id, label, name: id.split('/').pop()!, admin: false } };
+  }
+
+  const readable = (rows: ReaderRow[], subject = USER) =>
+    readableSecrets(prepareStatements(rows), SECRETS, subject);
+
+  it('lists the secrets a grant reaches, broadest first, own grants without via', () => {
+    const result = readable([
+      identityRow(USER, 'IamUser', {}),
+      identityRow(GROUP, 'IamGroup', { resources: JSON.stringify(['*']) }),
+    ]);
+    expect(result.map((secret) => [secret.name, secret.grants[0].scope])).toEqual([
+      ['prod/other', 'all'],
+      ['prod/payments/key', 'all'],
+    ]);
+    const payments = result.find((secret) => secret.id === ARN)!;
+    expect(payments.grants.map((grant) => grant.via?.name ?? null)).toEqual(['devs', null]);
+    expect(payments.grants[0].via).toEqual({ id: GROUP, name: 'devs', type: 'group' });
+  });
+
+  it("lets a group's unconditional Deny refuse its member, and flags a conditional one", () => {
+    const allow = identityRow(USER, 'IamUser', { resources: JSON.stringify(['*']) });
+    expect(
+      readable([allow, identityRow(GROUP, 'IamGroup', { effect: 'Deny' })]).map((s) => s.id)
+    ).toEqual([OTHER]);
+    const flagged = readable([
+      allow,
+      identityRow(GROUP, 'IamGroup', { effect: 'Deny', conditional: true }),
+    ]);
+    expect(flagged.find((secret) => secret.id === ARN)?.mayBeDenied).toBe(true);
+    expect(flagged.find((secret) => secret.id === OTHER)?.mayBeDenied).toBe(false);
+  });
+
+  it("names a workload's role as the way it reads, and finds nothing without a grant", () => {
+    const role = 'arn:aws:iam::111122223333:role/fn-exec';
+    const fn = 'arn:aws:lambda:us-west-2:111122223333:function:fn';
+    const result = readable([identityRow(role, 'IamRole', {})], fn);
+    expect(result).toHaveLength(1);
+    expect(result[0].grants[0].via).toEqual({ id: role, name: 'fn-exec', type: 'role' });
+    expect(readable([], fn)).toEqual([]);
+    expect(
+      readable([identityRow(USER, 'IamUser', { actions: JSON.stringify(['s3:GetObject']) })])
+    ).toEqual([]);
   });
 });
