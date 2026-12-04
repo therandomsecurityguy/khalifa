@@ -44,6 +44,8 @@ export interface AnomalyRecord {
   deviationMethod?: 'baseline' | 'threshold';
   /** Active days in the stored baseline the deviation was measured against. */
   baselineSampleDays?: number;
+  /** Stored-baseline denied spikes: the expected recent volume the score anchors to. */
+  baselineExpected?: number;
   /** The activity fell in an hour with no baseline activity. */
   offHours?: boolean;
   /** The service was never used during the baseline window. */
@@ -491,6 +493,9 @@ export function buildAnomalyNodes(
           : {}),
         ...(record.baselineSampleDays !== undefined
           ? { baseline_sample_days: record.baselineSampleDays }
+          : {}),
+        ...(record.baselineExpected !== undefined
+          ? { baseline_expected: record.baselineExpected }
           : {}),
         ...(record.offHours ? { off_hours: true } : {}),
         ...(record.newService ? { new_service: true } : {}),

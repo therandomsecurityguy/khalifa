@@ -5,19 +5,21 @@ import {
   partitionRange,
   partitionWindow,
 } from './anomalies';
+import { ACCESS_DENIED_SPIKE_THRESHOLD } from './baseline';
 
 /**
  * Per-principal behavioral baselines (UEBA v1).
  *
  * The analyzer aggregates each principal's own history — source IPs, services,
- * hour-of-day activity and active days — over the baseline window (the
- * analysis window minus the recent week), stores it, and then measures the
- * recent week against it. A deviation is only ever relative to the principal:
- * a quiet human's first novel IP is one, and the same IP for a principal that
- * uses it daily is not. The stored profile is what the scored secret-read
- * detector reads, and what an unreadable refresh falls back to. Fixed
- * thresholds remain only as the cold-start path for principals with too
- * little history to baseline.
+ * hour-of-day activity, active days and daily AccessDenied counts — over the
+ * baseline window (the analysis window minus the recent week), stores it, and
+ * then measures the recent week against it. A deviation is only ever relative
+ * to the principal: a quiet human's first novel IP is one, and the same IP for
+ * a principal that uses it daily is not. The stored profile scores the secret
+ * reads (novel IPs, off-hours, new services) and the denied-spike weekly view
+ * (recent volume against the principal's own rate); the per-day AccessDenied
+ * detector keeps its own day-granular comparison. Fixed thresholds remain only
+ * as the cold-start path for principals with too little history to baseline.
  */
 
 // The recent-week window the deviations are measured over; the same 7-day
@@ -68,6 +70,9 @@ export interface PrincipalBaseline {
   firstSeen: string;
   activeDays: number;
   events: number;
+  deniedTotal: number;
+  deniedMeanPerDay: number;
+  deniedStdPerDay: number;
   ips: SourceIpHistoryEntry[];
   services: ServiceHistoryEntry[];
   hours: number[];
@@ -85,11 +90,20 @@ export interface RecentSecretReadRow {
   lastSeen: string;
 }
 
+export interface RecentDeniedRow {
+  principalArn: string;
+  sourceIp: string;
+  eventCount: number;
+  firstSeen: string;
+  lastSeen: string;
+}
+
 interface BaselineActivityDayRow {
   principalArn: string;
   day: string;
   firstSeen: string;
   eventCount: number;
+  deniedCount: number;
 }
 
 interface BaselineIpRow {
@@ -138,7 +152,8 @@ export function buildBaselineQueries(database: string, days: number): SqlQuery[]
       useridentity.arn AS principal_arn,
       date_format(from_iso8601_timestamp(eventtime), '%Y-%m-%d') AS day,
       MIN(from_iso8601_timestamp(eventtime)) AS first_seen,
-      COUNT(*) AS event_count
+      COUNT(*) AS event_count,
+      SUM(CASE WHEN errorcode = 'AccessDenied' THEN 1 ELSE 0 END) AS denied_count
     FROM ${database}.cloudtrail_logs
     WHERE ${range} AND ${timeRange}
       AND ${principalFilter}
@@ -221,6 +236,33 @@ export function buildRecentReadsQuery(database: string): SqlQuery {
   };
 }
 
+// The recent week's AccessDenied totals per principal and IP: the weekly view
+// kmain's model measures against the principal's stored rate. The per-day
+// detector keeps its own daily-count query.
+export function buildRecentDeniedQuery(database: string): SqlQuery {
+  const range = partitionWindow(RECENT_WINDOW_DAYS);
+  const timeRange = `from_iso8601_timestamp(eventtime) >= current_timestamp - interval '${RECENT_WINDOW_DAYS}' day`;
+  const principalFilter = `useridentity.arn IS NOT NULL AND useridentity.arn != ''`;
+  return {
+    id: 'RECENT_DENIED',
+    sql: `
+    SELECT
+      useridentity.arn AS principal_arn,
+      sourceipaddress AS source_ip,
+      COUNT(*) AS event_count,
+      from_iso8601_timestamp(MIN(eventtime)) AS first_seen,
+      from_iso8601_timestamp(MAX(eventtime)) AS last_seen
+    FROM ${database}.cloudtrail_logs
+    WHERE ${range} AND ${timeRange}
+      AND errorcode = 'AccessDenied'
+      AND ${principalFilter}
+      AND sourceipaddress IS NOT NULL
+      AND eventsource NOT IN (${EXCLUDED_EVENT_SOURCES})
+    GROUP BY useridentity.arn, sourceipaddress
+  `,
+  };
+}
+
 // --- Row parsing -----------------------------------------------------------
 
 type AthenaCell = { VarCharValue?: string } | undefined;
@@ -259,12 +301,13 @@ export function parseBaselineActivityRow(
   data: AthenaCell[],
   rowNumber: number
 ): BaselineActivityDayRow {
-  columns(data, 4, rowNumber);
+  columns(data, 5, rowNumber);
   return {
     principalArn: required(data[0]?.VarCharValue, 'principal_arn', rowNumber),
     day: required(data[1]?.VarCharValue, 'day', rowNumber),
     firstSeen: timestamp(data[2]?.VarCharValue, 'first_seen', rowNumber),
     eventCount: integer(data[3]?.VarCharValue, 'event_count', rowNumber),
+    deniedCount: integer(data[4]?.VarCharValue, 'denied_count', rowNumber),
   };
 }
 
@@ -316,6 +359,10 @@ export function parseRecentSecretReadRow(
   };
 }
 
+export function parseRecentDeniedRow(data: AthenaCell[], rowNumber: number): RecentDeniedRow {
+  return parseRecentSecretReadRow(data, rowNumber);
+}
+
 // --- Baseline building -----------------------------------------------------
 
 export function buildBaselineItems(
@@ -336,6 +383,9 @@ export function buildBaselineItems(
         firstSeen: window.to,
         activeDays: 0,
         events: 0,
+        deniedTotal: 0,
+        deniedMeanPerDay: 0,
+        deniedStdPerDay: 0,
         ips: [],
         services: [],
         hours: new Array(24).fill(0),
@@ -349,11 +399,19 @@ export function buildBaselineItems(
     return item;
   };
 
+  const deniedDays = new Map<string, { principalArn: string; counts: Map<string, number> }>();
   for (const row of input.activity) {
     const item = ensure(row.principalArn);
     item.activeDays += 1;
     item.events += row.eventCount;
+    item.deniedTotal += row.deniedCount;
     if (row.firstSeen < item.firstSeen) item.firstSeen = row.firstSeen;
+    const daily = deniedDays.get(row.principalArn) ?? {
+      principalArn: row.principalArn,
+      counts: new Map<string, number>(),
+    };
+    daily.counts.set(row.day, row.deniedCount);
+    deniedDays.set(row.principalArn, daily);
   }
   for (const row of input.ips) {
     const item = ensure(row.principalArn);
@@ -375,6 +433,22 @@ export function buildBaselineItems(
   for (const item of byPrincipal.values()) {
     item.ips = item.ips.sort((a, b) => b.count - a.count).slice(0, BASELINE_IP_CAP);
     item.services = item.services.sort((a, b) => b.count - a.count).slice(0, BASELINE_SERVICE_CAP);
+    // Mean and standard deviation of the principal's daily denied volume: the
+    // rate a spike must meaningfully exceed. Window days without activity
+    // count as zero-denial days, so a principal that bursts once in a while
+    // has the spread to prove it.
+    const windowDays = Math.max(
+      1,
+      Math.round((Date.parse(window.to) - Date.parse(window.from)) / 86_400_000)
+    );
+    const daily = deniedDays.get(item.principalArn)?.counts ?? new Map<string, number>();
+    const mean = item.deniedTotal / windowDays;
+    let sumSquares = 0;
+    for (const count of daily.values()) sumSquares += (count - mean) ** 2;
+    sumSquares += (windowDays - daily.size) * mean * mean;
+    const std = Math.sqrt(sumSquares / windowDays);
+    item.deniedMeanPerDay = round2(mean);
+    item.deniedStdPerDay = round2(std);
   }
 
   return [...byPrincipal.values()];
@@ -452,6 +526,52 @@ export function secretReadAnomalies(
         baselineSampleDays: baseline.activeDays,
       });
     }
+  }
+  return anomalies;
+}
+
+/**
+ * AccessDenied volume above the principal's own rate. Expected volume over
+ * the recent window is max(floor, window x (mean + std)) of the principal's
+ * daily denials, so noisy CI principals are not flagged by their normal
+ * volume; the fixed floor applies alone during cold start. Score anchors:
+ * 0.5 + ratio/8 capped at 1 for the baseline method (ratio = recent /
+ * expected), recent / (2 x floor) for the threshold method. The per-day
+ * detector runs first; callers skip the pairs it already flagged.
+ */
+export function deniedAnomalies(
+  denied: RecentDeniedRow[],
+  baselines: Map<string, PrincipalBaseline>
+): AnomalyRecord[] {
+  const anomalies: AnomalyRecord[] = [];
+  for (const row of denied) {
+    const baseline = baselines.get(row.principalArn);
+    const established = baselineEstablished(baseline) && !!baseline;
+    // Stored items written before the denied statistics existed read as zero.
+    const mean = baseline?.deniedMeanPerDay ?? 0;
+    const std = baseline?.deniedStdPerDay ?? 0;
+    const expected = established
+      ? Math.max(ACCESS_DENIED_SPIKE_THRESHOLD, RECENT_WINDOW_DAYS * (mean + std))
+      : ACCESS_DENIED_SPIKE_THRESHOLD;
+    if (row.eventCount < expected) continue;
+
+    const ratio = row.eventCount / expected;
+    const deviationScore = established
+      ? Math.min(1, 0.5 + ratio / 8)
+      : Math.min(1, row.eventCount / (2 * ACCESS_DENIED_SPIKE_THRESHOLD));
+
+    anomalies.push({
+      type: 'ACCESS_DENIED_SPIKE',
+      principalArn: row.principalArn,
+      sourceIp: row.sourceIp,
+      eventCount: row.eventCount,
+      firstSeen: row.firstSeen,
+      lastSeen: row.lastSeen,
+      deviationScore: round2(deviationScore),
+      deviationMethod: established ? 'baseline' : 'threshold',
+      baselineSampleDays: baseline?.activeDays ?? 0,
+      baselineExpected: Math.round(expected),
+    });
   }
   return anomalies;
 }

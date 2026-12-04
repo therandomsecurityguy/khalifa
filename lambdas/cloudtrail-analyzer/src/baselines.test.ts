@@ -3,16 +3,21 @@ import {
   baselineWindowBounds,
   buildBaselineItems,
   buildBaselineQueries,
+  buildRecentDeniedQuery,
   buildRecentReadsQuery,
+  deniedAnomalies,
   parseBaselineActivityRow,
   parseBaselineHourRow,
   parseBaselineIpRow,
   parseBaselineServiceRow,
+  parseRecentDeniedRow,
   parseRecentSecretReadRow,
   secretReadAnomalies,
   type PrincipalBaseline,
+  type RecentDeniedRow,
   type RecentSecretReadRow,
 } from './baselines';
+import { ACCESS_DENIED_SPIKE_THRESHOLD } from './baseline';
 
 const DATABASE = 'khalifa_cloudtrail_db';
 
@@ -22,6 +27,9 @@ function baseline(overrides: Partial<PrincipalBaseline> = {}): PrincipalBaseline
     firstSeen: '2026-06-01T00:00:00Z',
     activeDays: 60,
     events: 10000,
+    deniedTotal: 0,
+    deniedMeanPerDay: 0,
+    deniedStdPerDay: 0,
     ips: [],
     services: [],
     hours: new Array(24).fill(0),
@@ -32,6 +40,15 @@ function baseline(overrides: Partial<PrincipalBaseline> = {}): PrincipalBaseline
     ...overrides,
   };
 }
+
+const denied = (overrides: Partial<RecentDeniedRow> = {}): RecentDeniedRow => ({
+  principalArn: 'arn:aws:iam::111122223333:role/ci-deployer',
+  sourceIp: '198.51.100.7',
+  eventCount: 25,
+  firstSeen: '2026-09-08T03:00:00Z',
+  lastSeen: '2026-09-09T03:00:00Z',
+  ...overrides,
+});
 
 const secretRead = (overrides: Partial<RecentSecretReadRow> = {}): RecentSecretReadRow => ({
   principalArn: 'arn:aws:iam::111122223333:role/ci-deployer',
@@ -71,16 +88,24 @@ describe('baseline queries', () => {
   });
 
   it('reads the recent window without the fixed novelty joins', () => {
-    const query = buildRecentReadsQuery(DATABASE);
-    expect(query.id).toBe('RECENT_SECRET_READS');
-    expect(query.sql).toContain(
+    const reads = buildRecentReadsQuery(DATABASE);
+    expect(reads.id).toBe('RECENT_SECRET_READS');
+    expect(reads.sql).toContain(
       "log_date >= date_format(current_date - interval '7' day, '%Y/%m/%d')"
     );
     // The old fixed margin and the SQL novelty join must not be here any more:
     // the deviations are measured in code against the stored baselines.
-    expect(query.sql).not.toContain("interval '30' day");
-    expect(query.sql).not.toContain('LEFT JOIN');
-    expect(query.sql).toContain("'GetSecretValue', 'BatchGetSecretValue'");
+    expect(reads.sql).not.toContain("interval '30' day");
+    expect(reads.sql).not.toContain('LEFT JOIN');
+    expect(reads.sql).toContain("'GetSecretValue', 'BatchGetSecretValue'");
+
+    const denied = buildRecentDeniedQuery(DATABASE);
+    expect(denied.id).toBe('RECENT_DENIED');
+    expect(denied.sql).toContain("errorcode = 'AccessDenied'");
+    expect(denied.sql).toContain(
+      "log_date >= date_format(current_date - interval '7' day, '%Y/%m/%d')"
+    );
+    expect(denied.sql).not.toContain("interval '30' day");
   });
 
   it('computes the baseline window against the given clock', () => {
@@ -95,8 +120,8 @@ describe('baseline row parsing', () => {
 
   it('parses each row shape and rejects malformed ones', () => {
     expect(
-      parseBaselineActivityRow(cells(['arn:a', '2026-09-01', '2026-09-01T01:00:00Z', '10']), 2)
-    ).toMatchObject({ day: '2026-09-01', eventCount: 10 });
+      parseBaselineActivityRow(cells(['arn:a', '2026-09-01', '2026-09-01T01:00:00Z', '10', '2']), 2)
+    ).toMatchObject({ day: '2026-09-01', eventCount: 10, deniedCount: 2 });
     expect(
       parseBaselineIpRow(
         cells(['arn:a', '198.51.100.1', '3', '2026-09-01T01:00:00Z', '2026-09-02T01:00:00Z']),
@@ -116,10 +141,19 @@ describe('baseline row parsing', () => {
         2
       )
     ).toMatchObject({ eventCount: 21 });
+    expect(
+      parseRecentDeniedRow(
+        cells(['arn:a', '198.51.100.1', '21', '2026-09-08T01:00:00Z', '2026-09-09T01:00:00Z']),
+        2
+      )
+    ).toMatchObject({ eventCount: 21, sourceIp: '198.51.100.1' });
 
     expect(() =>
-      parseBaselineActivityRow(cells(['arn:a', '2026-09-01', '2026-09-01T01:00:00Z', 'x']), 2)
+      parseBaselineActivityRow(cells(['arn:a', '2026-09-01', '2026-09-01T01:00:00Z', 'x', '0']), 2)
     ).toThrow('event_count must be an integer');
+    expect(() =>
+      parseBaselineActivityRow(cells(['arn:a', '2026-09-01', '2026-09-01T01:00:00Z', '10', 'x']), 2)
+    ).toThrow('denied_count must be an integer');
     expect(() => parseBaselineHourRow(cells(['arn:a', '24', '7']), 2)).toThrow('0-23');
     expect(() => parseBaselineHourRow(cells(['arn:a', '3']), 2)).toThrow('expected 3 columns');
   });
@@ -142,12 +176,14 @@ describe('buildBaselineItems', () => {
             day: '2026-09-01',
             firstSeen: '2026-09-01T01:00:00Z',
             eventCount: 10,
+            deniedCount: 2,
           },
           {
             principalArn: 'arn:a',
             day: '2026-09-02',
             firstSeen: '2026-09-02T01:00:00Z',
             eventCount: 5,
+            deniedCount: 0,
           },
         ],
         ips: [
@@ -178,11 +214,15 @@ describe('buildBaselineItems', () => {
       principalArn: 'arn:a',
       activeDays: 2,
       events: 15,
+      deniedTotal: 2,
       firstSeen: '2026-09-01T01:00:00Z',
       baselineFrom: window.from,
       baselineTo: window.to,
       ttl: 123,
     });
+    // 2 denied over the 83-day window.
+    expect(item.deniedMeanPerDay).toBe(0.02);
+    expect(item.deniedStdPerDay).toBe(0.22);
     expect(item.ips).toEqual([
       {
         ip: '198.51.100.1',
@@ -329,6 +369,79 @@ describe('deviation false-positive harness over historical windows', () => {
       );
       expect(anomalies).toHaveLength(1);
       expect(anomalies[0].deviationMethod).toBe('threshold');
+    });
+  });
+
+  describe('AccessDenied volume is judged against the principal own rate', () => {
+    const noisyCi = baseline({
+      principalArn: 'arn:aws:iam::111122223333:role/ci-deployer',
+      deniedMeanPerDay: 100,
+      deniedStdPerDay: 0,
+      activeDays: 83,
+    });
+
+    it('does not flag a noisy CI principal at its normal volume', () => {
+      const anomalies = deniedAnomalies(
+        [denied({ principalArn: noisyCi.principalArn, eventCount: 300 })],
+        new Map([[noisyCi.principalArn, noisyCi]])
+      );
+      expect(anomalies).toEqual([]);
+    });
+
+    it('flags the same principal when the volume exceeds its own spread', () => {
+      const anomalies = deniedAnomalies(
+        [denied({ principalArn: noisyCi.principalArn, eventCount: 900 })],
+        new Map([[noisyCi.principalArn, noisyCi]])
+      );
+      expect(anomalies).toHaveLength(1);
+      expect(anomalies[0]).toMatchObject({
+        type: 'ACCESS_DENIED_SPIKE',
+        deviationMethod: 'baseline',
+        baselineExpected: 700,
+        baselineSampleDays: 83,
+      });
+      expect(anomalies[0].deviationScore).toBeCloseTo(0.66, 2);
+    });
+
+    it('keeps the fixed floor for a principal with no denial history', () => {
+      const quiet = baseline({ principalArn: 'arn:aws:iam::111122223333:user/human' });
+      const anomalies = deniedAnomalies(
+        [denied({ principalArn: quiet.principalArn, eventCount: 25 })],
+        new Map([[quiet.principalArn, quiet]])
+      );
+      expect(anomalies).toHaveLength(1);
+      expect(anomalies[0]).toMatchObject({
+        deviationMethod: 'baseline',
+        baselineExpected: ACCESS_DENIED_SPIKE_THRESHOLD,
+      });
+    });
+
+    it('applies the plain threshold during cold start', () => {
+      const young = baseline({
+        principalArn: 'arn:aws:iam::111122223333:role/new',
+        activeDays: BASELINE_COLD_START_DAYS - 20,
+      });
+      const anomalies = deniedAnomalies(
+        [denied({ principalArn: young.principalArn, eventCount: 30 })],
+        new Map([[young.principalArn, young]])
+      );
+      expect(anomalies).toHaveLength(1);
+      expect(anomalies[0]).toMatchObject({ deviationMethod: 'threshold', baselineExpected: 20 });
+      expect(anomalies[0].deviationScore).toBeCloseTo(0.75, 2);
+    });
+
+    it('applies the plain threshold when there is no baseline at all', () => {
+      const anomalies = deniedAnomalies(
+        [denied({ principalArn: 'arn:aws:iam::1:role/gone', eventCount: 19 })],
+        new Map()
+      );
+      expect(anomalies).toEqual([]);
+      const flagged = deniedAnomalies(
+        [denied({ principalArn: 'arn:aws:iam::1:role/gone', eventCount: 20 })],
+        new Map()
+      );
+      expect(flagged).toHaveLength(1);
+      expect(flagged[0].deviationMethod).toBe('threshold');
     });
   });
 });
