@@ -185,9 +185,18 @@ export interface Session {
   canManageIssues: boolean;
 }
 
+export interface AccessMember {
+  username: string;
+  email: string | null;
+  status: string;
+  enabled: boolean;
+}
+
 export interface AccessAssignment {
   group: string;
   role: 'Admin' | 'Analyst' | 'Viewer';
+  members: AccessMember[];
+  membersTruncated: boolean;
 }
 
 export interface AccessResponse {
@@ -195,6 +204,8 @@ export interface AccessResponse {
   defaultRole: 'Admin' | 'Analyst' | 'Viewer';
   /** Empty when the deployment trusts any domain the Access policy vouches for. */
   domain: string;
+  /** True when Cognito is not wired or its member read failed; the group model is still returned. */
+  membersUnavailable: boolean;
 }
 
 export interface ResourceLabelCount {

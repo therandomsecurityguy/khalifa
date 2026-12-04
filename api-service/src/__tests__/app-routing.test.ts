@@ -1,5 +1,5 @@
 import app from '../app';
-import { requireViewer } from '../middleware/rbac';
+import { requireAdmin, requireViewer } from '../middleware/rbac';
 import { expensiveRateLimiter } from '../middleware/rate-limit';
 
 describe('API route registration', () => {
@@ -117,6 +117,14 @@ describe('API route registration', () => {
     expect(layer.params.principal.join('/')).toBe(
       'arn:aws:lambda:us-west-2:111122223333:function:fn'
     );
+  });
+
+  it('serves the RBAC model and its members only to admins', () => {
+    const routeIndex = stack.findIndex((layer) => layer.route?.path === '/access');
+    expect(routeIndex).toBeGreaterThanOrEqual(0);
+    const handlers = stack[routeIndex].route.stack.map((layer: any) => layer.handle);
+    expect(handlers).toHaveLength(2);
+    expect(handlers[0]).toBe(requireAdmin);
   });
 
   it('lists attack scenarios to viewers and gates running one behind the expensive limit', () => {

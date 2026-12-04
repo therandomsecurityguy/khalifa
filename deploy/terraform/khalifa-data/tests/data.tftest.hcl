@@ -259,6 +259,17 @@ run "data_plane" {
   }
 
   assert {
+    condition = contains(
+      flatten([
+        for statement in jsondecode(aws_iam_role_policy.api.policy).Statement :
+        statement.Action if statement.Sid == "CognitoDirectoryRead"
+      ]),
+      "cognito-idp:ListUsersInGroup"
+    )
+    error_message = "The API role may read the Cognito groups' members for the access page, and only that."
+  }
+
+  assert {
     condition = one([
       for statement in jsondecode(aws_iam_role_policy.cloudtrail_analyzer.policy).Statement :
       statement if statement.Sid == "NeptuneRead"
