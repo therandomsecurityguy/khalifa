@@ -439,7 +439,7 @@ describe('runResponseExecutor (verify mode)', () => {
   it('uses live checks and records a live verdict when the member role is configured', async () => {
     const controller = new AbortController();
     const dynamo = dynamoWithScans([{ Items: [storedProposal()] }], controller);
-    const { client } = fakeIam({});
+    const { client, updates } = fakeIam({});
 
     const result = await runResponseExecutor(liveEnvironment, {
       docClient: dynamo as never,
@@ -455,6 +455,9 @@ describe('runResponseExecutor (verify mode)', () => {
       unknown
     >;
     expect(values[':verification']).toMatchObject({ outcome: 'ready', source: 'live' });
+    // The safety review's dry-run requirement, pinned explicitly: verify mode
+    // mutates nothing, and the recording IAM fake saw no update call.
+    expect(updates).toHaveLength(0);
   });
 
   it('retries (no verdict) when the member role cannot be assumed', async () => {

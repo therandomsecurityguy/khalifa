@@ -394,6 +394,10 @@ mode (values + rollout restart) is the kill switch.
    `response-executor` IRSA role, the `EXECUTOR_EXTERNAL_ID` from Secrets
    Manager (`<name_prefix>-khalifa/response-executor`; never print it), and the
    role name matching `responseExecutor.roleName`.
+   `scripts/deploy-response-executor-role.sh` automates this per profile
+   (`--trusted-role-arn` + `--hub-profile` + `--external-id-secret` for a first
+   deploy; `--verify-only` diffs the attached policy against the template) and
+   never prints the ExternalId.
 2. Add `EXECUTOR_EXTERNAL_ID` to the External Secrets sync (a `data` entry
    whose `remoteRef.key` is that secret) or to the mounted Kubernetes secret;
    the executor fails closed without it.
