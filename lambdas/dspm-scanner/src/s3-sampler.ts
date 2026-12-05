@@ -187,13 +187,12 @@ async function scanBucket(
 ): Promise<ClassificationResult> {
   // Macie primary: when Macie monitors this bucket, use its server-side
   // findings only and never download object bytes. Coverage is decided once by
-  // the caller — re-checking here made a transient DescribeBuckets failure
-  // (hasCoverage swallows errors as false) send a covered bucket down the
-  // regex path, where the cross-account ListBucket is denied and aborts the
-  // whole scan.
+  // the caller; a lookup failure now throws and fails the bucket, instead of
+  // reading its objects down the regex path where the cross-account ListBucket
+  // is denied and aborts the whole scan.
   if (macieCovered && macieScanner) {
-    const macieMatches = await macieScanner.getFindingsForBucket(bucketName);
-    return aggregateResults(macieMatches, 0, 0, classifiers, 'macie');
+    const { matches, locations } = await macieScanner.getFindingsForBucket(bucketName);
+    return aggregateResults(matches, 0, 0, classifiers, 'macie', locations);
   }
 
   // Regex fallback for buckets Macie does not cover.

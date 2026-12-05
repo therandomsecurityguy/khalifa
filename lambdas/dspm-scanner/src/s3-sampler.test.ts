@@ -16,7 +16,7 @@ const noopClassifier: Classifier = {
 
 function macieScanner(overrides: Partial<MacieScanner> = {}): MacieScanner {
   return {
-    getFindingsForBucket: jest.fn().mockResolvedValue([]),
+    getFindingsForBucket: jest.fn().mockResolvedValue({ matches: [], locations: [] }),
     hasCoverage: jest.fn().mockResolvedValue(false),
     listBuckets: jest.fn().mockResolvedValue([]),
     ...overrides,
@@ -255,9 +255,10 @@ describe('scanBuckets coverage classification', () => {
   it('scans an untagged Macie-covered bucket in tagged-only mode without reading objects', async () => {
     const scanner = macieScanner({
       hasCoverage: jest.fn().mockResolvedValue(true),
-      getFindingsForBucket: jest
-        .fn()
-        .mockResolvedValue([{ piiType: 'ssn', count: 1, confidence: 0.95 }]),
+      getFindingsForBucket: jest.fn().mockResolvedValue({
+        matches: [{ piiType: 'ssn', count: 1, confidence: 0.95 }],
+        locations: [],
+      }),
     });
     const s3Client = client(['prod-data']);
 
@@ -308,9 +309,10 @@ describe('scanBuckets Macie-primary routing', () => {
 
     const scanner = macieScanner({
       hasCoverage: jest.fn().mockResolvedValue(true),
-      getFindingsForBucket: jest
-        .fn()
-        .mockResolvedValue([{ piiType: 'aws_access_key', count: 3, confidence: 0.95 }]),
+      getFindingsForBucket: jest.fn().mockResolvedValue({
+        matches: [{ piiType: 'aws_access_key', count: 3, confidence: 0.95 }],
+        locations: [{ ref: 'keys.txt', piiTypes: ['aws_access_key'], count: 3, findingId: 'f1' }],
+      }),
     });
 
     const results = await scanBuckets(s3Client, [noopClassifier], 'all', scanner);
@@ -320,6 +322,7 @@ describe('scanBuckets Macie-primary routing', () => {
       piiTypes: ['aws_access_key'],
       sampleSize: 0,
       classifier: 'macie',
+      locations: [{ ref: 'keys.txt', piiTypes: ['aws_access_key'], count: 3, findingId: 'f1' }],
     });
     expect(scanner.hasCoverage).toHaveBeenCalledWith('macie-bucket');
     // Exactly once: a second check inside scanBucket let a transient

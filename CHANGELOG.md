@@ -2,6 +2,16 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Macie finding detections
+
+### Fixed
+
+- **Macie findings are now counted where the data actually is**: the classifier reads `classificationDetails.result.sensitiveData[].detections[]` — Macie's managed data identifier IDs with per-detection counts — instead of mapping the finding's `type`. The old map used keys (`AWS_API_KEY`, `Email_Address`, …) that modern Macie findings do not carry, so a covered bucket could report no findings at all. The new map folds Macie's managed identifiers onto the existing 61-type catalogue (credentials, card data, dates of birth, names, addresses, GPS, cookies, vehicles, per-country national/tax identifiers by suffix, health identifiers); unknown identifiers are ignored. Each finding contributes its object key as a match `locations` entry (never values), and the ListFindings query now filters on `resourcesAffected.s3Bucket.name` plus `category: CLASSIFICATION`.
+
+### Changed
+
+- **Fail-closed Macie lookups**: a failed coverage or findings read now throws and fails the bucket — and therefore the run — instead of reading as "not covered"/"no findings", so a complete-run cleanup can never drop live findings because Macie briefly failed. Monitoring status comes from a single `DescribeBuckets` inventory per run (cached for per-bucket coverage checks), and the client retries adaptively (6 attempts). Routing guards are unchanged: a Macie-covered bucket is never downloaded, and a bucket both covered and tagged still fails the run.
+
 ## [Unreleased] - DSPM detector catalogue
 
 ### Added

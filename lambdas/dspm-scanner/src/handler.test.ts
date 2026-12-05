@@ -277,7 +277,7 @@ describe('DSPM handler persistence', () => {
   test('uses Macie\u2019s own bucket inventory when Macie is enabled', async () => {
     const macieClassifier = {
       classify: jest.fn(),
-      getFindingsForBucket: jest.fn().mockResolvedValue([]),
+      getFindingsForBucket: jest.fn().mockResolvedValue({ matches: [], locations: [] }),
       hasCoverage: jest.fn().mockResolvedValue(false),
       listBuckets: jest.fn().mockResolvedValue([{ name: 'prod-data', accountId: '111122223333' }]),
     };
