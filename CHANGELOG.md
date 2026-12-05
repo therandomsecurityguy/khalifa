@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Response-executor enablement helpers
+
+### Added
+
+- **`scripts/deploy-response-executor-role.sh`** (phase E): deploys or verifies the `SecurityGraphResponseExecutorRole` stack per member profile, mirroring the collector-role script — first deploys take `--trusted-role-arn` plus `--hub-profile`/`--external-id-secret` to read `EXECUTOR_EXTERNAL_ID` from Secrets Manager (never printed, length-checked), plain updates reuse the stack's parameters, `--verify-only` diffs the attached policy against the template's actions, and SSO profiles log in on demand. `OPERATIONAL.md`'s runbook points at it. Also pins the phase-6 safety review's dry-run requirement with an explicit assertion: verify mode never calls `UpdateAccessKey` against the recording IAM fake. The executor defaults stay `off`; enabling `execute` remains the operator sequence in the action's design note.
+
 ## [Unreleased] - Quality-gated auto-ticketing
 
 ### Changed

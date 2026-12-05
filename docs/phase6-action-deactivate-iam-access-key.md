@@ -121,6 +121,15 @@ the member role per account (explicit IAM confirmation at apply), add
 `EXECUTOR_EXTERNAL_ID` to the mounted secret, run the verify review window,
 then flip the mode. Defaults: off.
 
+Implementation note (2026-12-04, enablement helpers): the member-role
+deploy/verify script (`scripts/deploy-response-executor-role.sh`) shipped and
+`OPERATIONAL.md`'s runbook points at it; the safety review's dry-run requirement
+is now pinned by an explicit assertion that verify mode never calls
+`UpdateAccessKey` against the recording IAM fake. Defaults remain `off`;
+enabling execute still requires the operator sequence above — member role per
+account, `EXECUTOR_EXTERNAL_ID` mounted, verify review window, then the mode
+flip.
+
 ## 5. Caps and blast radius
 
 - **≤5 executions per account per trailing 24 h** and **≤20 globally per
