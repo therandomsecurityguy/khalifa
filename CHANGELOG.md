@@ -2,6 +2,16 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - DSPM scan failure reasons
+
+### Added
+
+- **Typed failure reasons on DSPM scan coverage**: bucket and Lambda-env failures now carry an `error_type` from a fixed set — `throttled`, `access-denied`, `not-found`, `invalid-request`, `other`, classified from the SDK status code and error name (never the raw message) — and bucket failures also record the engine that was checking when they failed (`failed_engine`: `macie` or `regex`), so the data-security coverage view says what failed and where instead of folding every failure into `other`. A Lambda whose environment cannot be decrypted (customer-KMS error) is now recorded as an `access-denied` failure rather than silently counting as clean.
+
+### Fixed
+
+- **Reconciliation holds only for runs actually cut short by the budget**: the classification budget now carries an `exhausted` flag set when the deadline actually stops sampling, instead of the handler re-checking the clock after the run — so a run that finished sampling but ran late still reconciles stale findings, while a genuinely truncated run keeps them.
+
 ## [Unreleased] - Macie finding detections
 
 ### Fixed

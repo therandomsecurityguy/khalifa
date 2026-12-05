@@ -7,7 +7,6 @@ import { Logger } from '../shared/types';
 import type { GraphSubmitter } from '../shared/graph-scan';
 import { createHttpGraphWriter, invokeGraphWriter } from '../shared/graph-writer-client';
 import {
-  budgetExceeded,
   scanBuckets,
   scanObject,
   optedInFor,
@@ -277,7 +276,11 @@ export async function runDspmScan(
         arn: result.functionArn,
         engine: 'regex',
         ...(result.error
-          ? { error: result.error, errorType: 'other' as const, failedEngine: 'regex' as const }
+          ? {
+              error: result.error,
+              errorType: result.errorType ?? 'other',
+              failedEngine: 'regex' as const,
+            }
           : {}),
       },
       event.accountId,
@@ -337,7 +340,7 @@ export async function runDspmScan(
   // cut short by the budget, or a failed lambda persist, would otherwise drop
   // live findings. Bucket failures already threw above.
   let staleFindingsRemoved = 0;
-  if (scanMode !== 'off' && !budgetExceeded(budget) && !lambdaPersistFailed) {
+  if (scanMode !== 'off' && !budget.exhausted && !lambdaPersistFailed) {
     const reconciled = await dependencies.persist(
       {
         nodes: [],

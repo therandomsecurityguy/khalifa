@@ -124,5 +124,30 @@ describe('scanLambdaFunctions', () => {
     expect(results).toHaveLength(1);
     expect(results[0].result).toBeNull();
     expect(results[0].error).toBe('classifier exploded');
+    expect(results[0].errorType).toBe('other');
+  });
+
+  it('treats an undecryptable environment as a typed failure, not clean', async () => {
+    const lambdaClient = client([
+      {
+        Functions: [
+          {
+            FunctionArn: 'arn:aws:lambda:us-west-2:1:function:kms',
+            FunctionName: 'kms',
+            Environment: { Error: { ErrorCode: 'AccessDeniedException' } },
+          },
+        ],
+      },
+    ]);
+
+    const results = await scanLambdaFunctions(lambdaClient as LambdaClient, [noopClassifier]);
+
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({
+      result: null,
+      error: 'environment variables not readable',
+      errorType: 'access-denied',
+    });
+    expect(noopClassifier.classify).not.toHaveBeenCalled();
   });
 });

@@ -7,13 +7,15 @@ import {
   type ClassificationResult,
   type MatchLocation,
 } from './classifier';
-import { aggregateResults } from './s3-sampler';
+import { aggregateResults, scanErrorType } from './s3-sampler';
+import type { ScanErrorType } from './graph';
 
 export interface LambdaScanResult {
   functionArn: string;
   functionName: string;
   result: ClassificationResult | null;
   error?: string;
+  errorType?: ScanErrorType;
 }
 
 const LIST_PAGE_SIZE = 50;
@@ -34,6 +36,19 @@ export async function scanLambdaFunctions(
       if (!fn.FunctionArn || !fn.FunctionName) continue;
 
       try {
+        // Variables under a customer KMS key the collector cannot decrypt come
+        // back as an error instead of values: unknown, not clean.
+        if (fn.Environment?.Error) {
+          results.push({
+            functionArn: fn.FunctionArn,
+            functionName: fn.FunctionName,
+            result: null,
+            error: 'environment variables not readable',
+            errorType: 'access-denied',
+          });
+          continue;
+        }
+
         const variables = fn.Environment?.Variables || {};
         const keys = Object.keys(variables);
 
@@ -71,6 +86,7 @@ export async function scanLambdaFunctions(
           functionName: fn.FunctionName,
           result: null,
           error: e instanceof Error ? e.message : String(e),
+          errorType: scanErrorType(e),
         });
       }
     }

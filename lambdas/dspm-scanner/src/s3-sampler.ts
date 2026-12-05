@@ -17,6 +17,7 @@ import {
   type PiiType,
 } from './classifier';
 import type { MacieScanner } from './macie-classifier';
+import type { ScanErrorType } from './graph';
 
 const MAX_OBJECTS_PER_BUCKET = 50;
 // Ranged GETs cap the transferred bytes at the sample size regardless of the
@@ -24,6 +25,8 @@ const MAX_OBJECTS_PER_BUCKET = 50;
 export interface ScanBudget {
   /** Wall-clock deadline for untrusted-content classification (Date.now ms). */
   deadlineAt: number;
+  /** Set once sampling stopped early because the deadline passed. */
+  exhausted?: boolean;
 }
 
 /** Hard CPU budget for classifying untrusted content; stops sampling when hit. */
@@ -34,8 +37,10 @@ export function createScanBudget(budgetMs: number, nowMs = Date.now()): ScanBudg
   return { deadlineAt: nowMs + budgetMs };
 }
 
-export function budgetExceeded(budget?: ScanBudget): boolean {
-  return budget !== undefined && Date.now() >= budget.deadlineAt;
+function budgetExceeded(budget?: ScanBudget): boolean {
+  if (budget === undefined || Date.now() < budget.deadlineAt) return false;
+  budget.exhausted = true;
+  return true;
 }
 // Buckets opt in to content sampling with this tag; `tagged-only` samples nothing else.
 const DSPM_SCAN_TAG = 'dspm-scan';
@@ -48,12 +53,28 @@ export interface BucketRef {
   accountId?: string;
 }
 
+export function scanErrorType(error: unknown): ScanErrorType {
+  const name = error instanceof Error ? error.name : '';
+  const status = (error as { $metadata?: { httpStatusCode?: number } } | null)?.$metadata
+    ?.httpStatusCode;
+  if (status === 429 || /Throttl|TooManyRequests|SlowDown/.test(name)) return 'throttled';
+  if (status === 403 || /AccessDenied|Forbidden/.test(name)) return 'access-denied';
+  if (status === 404 || /NoSuch|NotFound/.test(name)) return 'not-found';
+  if (status === 400 || /Validation|InvalidParameter|BadRequest/.test(name)) {
+    return 'invalid-request';
+  }
+  return 'other';
+}
+
 export interface BucketScanResult {
   bucketArn: string;
   bucketName: string;
   accountId?: string;
   result: ClassificationResult | null;
   error?: string;
+  errorType?: ScanErrorType;
+  /** The engine that was checking the bucket when it failed. */
+  failedEngine?: 'macie' | 'regex';
   /** Engine selected for this bucket: Macie, regex sampling, or nothing. */
   engine: 'macie' | 'regex' | 'none';
   /** Macie automated discovery monitors this bucket (server-side, no object reads). */
@@ -88,6 +109,7 @@ export async function scanBuckets(
   for (const bucket of refs) {
     const bucketName = bucket.name;
     const bucketArn = `arn:aws:s3:::${bucketName}`;
+    let stage: 'macie' | 'regex' = macieScanner ? 'macie' : 'regex';
 
     try {
       // Macie coverage is checked even for untagged buckets: a covered bucket is
@@ -95,6 +117,7 @@ export async function scanBuckets(
       // tagged is the misconfiguration the caller must fail on (prod bucket in
       // the non-prod allowlist). Tags are only read in tagged-only mode.
       const macieCovered = macieScanner ? await macieScanner.hasCoverage(bucketName) : false;
+      stage = macieCovered ? 'macie' : 'regex';
       const optedIn = scanMode === 'tagged-only' ? await optedInFor(s3Client, bucketName) : false;
 
       if (scanMode === 'off' || (scanMode !== 'all' && !macieCovered && !optedIn)) {
@@ -137,6 +160,8 @@ export async function scanBuckets(
         macieCovered: false,
         optedIn: false,
         error: e instanceof Error ? e.message : String(e),
+        errorType: scanErrorType(e),
+        failedEngine: stage,
       });
     }
   }

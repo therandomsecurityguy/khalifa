@@ -1,7 +1,14 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import type { Classifier } from './classifier';
 import type { MacieScanner } from './macie-classifier';
-import { isKmsError, modelArtifact, scanBuckets, scanObject } from './s3-sampler';
+import {
+  isKmsError,
+  modelArtifact,
+  scanBuckets,
+  scanErrorType,
+  scanObject,
+  type ScanBudget,
+} from './s3-sampler';
 
 // The AWS key fixtures are assembled from parts so the test source is not
 // itself a contiguous secret-shaped literal, which GitHub push protection
@@ -222,12 +229,14 @@ describe('scanBucket transfer and budget guardrails', () => {
       }),
     } as unknown as S3Client;
 
-    const results = await scanBuckets(s3Client, [noopClassifier], 'all', undefined, {
-      deadlineAt: Date.now() - 1,
-    });
+    const budget: ScanBudget = { deadlineAt: Date.now() - 1 };
+    const results = await scanBuckets(s3Client, [noopClassifier], 'all', undefined, budget);
 
     expect(getObjectCalls).toBe(0);
     expect(results[0].result).toMatchObject({ sampleSize: 0 });
+    // The flag the handler uses to keep earlier findings: set only when the
+    // budget actually stopped sampling.
+    expect(budget.exhausted).toBe(true);
   });
 });
 
@@ -394,6 +403,51 @@ describe('scanBuckets locations', () => {
     expect(results[0].result?.locations).toEqual([
       { ref: 'a/contact.csv', piiTypes: ['email'], count: 2 },
       { ref: 'b/notes.txt', piiTypes: ['email'], count: 2 },
+    ]);
+  });
+});
+
+describe('scan failure reasons', () => {
+  const named = (name: string, httpStatusCode?: number) =>
+    Object.assign(new Error('raw message'), { name, $metadata: { httpStatusCode } });
+
+  it('maps errors to a fixed type, never the raw message', () => {
+    expect(scanErrorType(named('ThrottlingException', 429))).toBe('throttled');
+    expect(scanErrorType(named('SlowDown'))).toBe('throttled');
+    expect(scanErrorType(named('AccessDenied', 403))).toBe('access-denied');
+    expect(scanErrorType(named('NoSuchBucket', 404))).toBe('not-found');
+    expect(scanErrorType(named('ValidationException', 400))).toBe('invalid-request');
+    expect(scanErrorType(new Error('boom'))).toBe('other');
+    expect(scanErrorType('not an error')).toBe('other');
+  });
+
+  it('records the engine that was checking the bucket when it failed', async () => {
+    const s3Client = {
+      send: jest.fn(async (command: { constructor: { name: string }; input: any }) => {
+        if (command.constructor.name === 'GetBucketTaggingCommand') {
+          if (command.input.Bucket === 'by-macie') throw named('NoSuchTagSet', 404);
+          throw named('PermanentRedirect', 301);
+        }
+        throw new Error(`Unexpected command: ${command.constructor.name}`);
+      }),
+    } as unknown as S3Client;
+    const scanner = macieScanner({
+      hasCoverage: jest.fn(async (name: string) => name === 'by-macie'),
+      getFindingsForBucket: jest.fn().mockRejectedValue(named('ValidationException', 400)),
+    });
+
+    const results = await scanBuckets(
+      s3Client,
+      [noopClassifier],
+      'tagged-only',
+      scanner,
+      undefined,
+      [{ name: 'by-macie' }, { name: 'elsewhere' }]
+    );
+
+    expect(results).toMatchObject([
+      { bucketName: 'by-macie', failedEngine: 'macie', errorType: 'invalid-request' },
+      { bucketName: 'elsewhere', failedEngine: 'regex', errorType: 'other' },
     ]);
   });
 });
