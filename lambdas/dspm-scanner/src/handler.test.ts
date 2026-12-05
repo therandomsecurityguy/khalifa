@@ -213,6 +213,8 @@ describe('DSPM handler persistence', () => {
         optedIn: false,
         result: null,
         error: 'AccessDenied',
+        errorType: 'access-denied',
+        failedEngine: 'regex',
       },
     ]);
 
@@ -220,6 +222,15 @@ describe('DSPM handler persistence', () => {
       'DSPM scan completed with 1 bucket failure(s): unavailable-bucket: AccessDenied'
     );
     expect(deps.persist).toHaveBeenCalledTimes(1);
+    // The typed reason reaches the coverage record, not just the log line.
+    const coverage = deps.persist.mock.calls[0][0].nodes.find(
+      (node: { id: string }) => node.id === 'arn:aws:s3:::unavailable-bucket/dspm-coverage'
+    );
+    expect(coverage.properties).toMatchObject({
+      engine: 'failed',
+      error_type: 'access-denied',
+      failed_engine: 'regex',
+    });
   });
 
   test('fails when a bucket is both Macie-covered and tagged dspm-scan', async () => {
@@ -434,6 +445,7 @@ describe('DSPM handler persistence', () => {
           functionName: 'f',
           result: null,
           error: 'ThrottlingException',
+          errorType: 'throttled',
         },
       ]
     );
@@ -450,7 +462,7 @@ describe('DSPM handler persistence', () => {
     expect(deps.persist).toHaveBeenCalledTimes(2);
     expect(deps.persist.mock.calls[0][0].nodes[0].properties).toMatchObject({
       engine: 'failed',
-      error_type: 'other',
+      error_type: 'throttled',
       failed_engine: 'regex',
     });
   });
