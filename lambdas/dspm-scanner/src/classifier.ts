@@ -1,17 +1,16 @@
-export type PiiType =
-  | 'aws_access_key'
-  | 'aws_secret_key'
-  | 'gcp_service_account'
-  | 'private_key'
-  | 'jwt'
-  | 'credit_card'
-  | 'high_entropy_secret'
-  | 'github_token'
-  | 'slack_token'
-  | 'stripe_key'
-  | 'email'
-  | 'phone'
-  | 'ssn';
+import { DATA_TYPES, type DataType } from '@khalifa/risk-engine';
+
+// The scanner's PiiType is the shared catalogue: what the API is willing to
+// show, the scanner is willing to write.
+export type PiiType = DataType;
+
+// An access key ID or a (likely short-lived) JWT alone does not grant access,
+// so they make data restricted rather than secret.
+const NOT_SECRET: ReadonlySet<PiiType> = new Set(['aws_access_key', 'jwt']);
+
+export function isSecretType(type: PiiType): boolean {
+  return DATA_TYPES[type].category === 'secrets' && !NOT_SECRET.has(type);
+}
 
 export interface ClassificationMatch {
   piiType: PiiType;
@@ -84,28 +83,16 @@ export function promoteClassification(result: ClassificationResult): {
   classification: DataClassification;
   confidence: number;
 } {
-  const hasSecret =
-    result.piiTypes.includes('private_key') ||
-    result.piiTypes.includes('aws_secret_key') ||
-    result.piiTypes.includes('gcp_service_account') ||
-    result.piiTypes.includes('high_entropy_secret') ||
-    result.piiTypes.includes('github_token') ||
-    result.piiTypes.includes('slack_token') ||
-    result.piiTypes.includes('stripe_key');
-  const hasRestricted =
-    result.piiTypes.includes('aws_access_key') ||
-    result.piiTypes.includes('jwt') ||
-    result.piiTypes.includes('credit_card') ||
-    result.piiTypes.includes('ssn');
-  const hasPii = result.piiTypes.includes('email') || result.piiTypes.includes('phone');
-
-  if (hasSecret || result.secretCount > 0) {
+  if (result.secretCount > 0 || result.piiTypes.some(isSecretType)) {
     return { classification: 'secret', confidence: result.confidence };
   }
-  if (hasRestricted) {
-    return { classification: 'restricted', confidence: result.confidence };
-  }
-  if (hasPii) {
+  // Contact details alone (medium-sensitivity personal data) are weaker
+  // evidence than identifiers, card, bank or health data.
+  const strong = result.piiTypes.some(
+    (type) => DATA_TYPES[type].category !== 'pii' || DATA_TYPES[type].sensitivity === 'high'
+  );
+  if (strong) return { classification: 'restricted', confidence: result.confidence };
+  if (result.piiTypes.length > 0) {
     return { classification: 'restricted', confidence: result.confidence * 0.8 };
   }
   return { classification: 'internal', confidence: result.confidence * 0.5 };
