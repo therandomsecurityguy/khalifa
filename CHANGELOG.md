@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - DSPM detector catalogue
+
+### Added
+
+- **The DSPM regex scanner now carries the full detector catalogue** ported from the production fork — 61 data types shared by the scanner, the API and the UI: cloud and developer credentials (GCP keys, Hugging Face, OpenAI/Anthropic and other AI services, Cloudflare, Vault, Terraform Cloud, 1Password, Datadog, Sentry, Grafana, Okta, Databricks, GitLab, package registries, database connection strings, kubeconfigs, Azure storage, Slack webhooks, HTTP Basic), card data (magnetic stripe, security code, expiry), bank details (IBAN with per-country checks, ABA routing numbers, labelled account/sort codes), national and tax identifiers for a dozen countries, passports, licences, dates of birth, names, addresses, GPS coordinates, cookies, health identifiers (NHS, Medicare, DEA, NPI, NDC, HCPCS, UDI), AI content (chat transcripts, embeddings) and model files recognised by name (`model_weights`, `pickled_model`, counted at any size without reads). Patterns stay linear on hostile object bytes; ambiguous types are keyword-gated (64-char window) and check-digit-validated by the new `validators.ts` (Luhn, IBAN mod-97, Verhoeff, CPF/CNPJ/RUT/CUIT/TFN/NHS/DEA/NPI/INSEE, SSN/ITIN), and a catalogue test fails CI when a data type is added without an emitter. `isSecretType`/`promoteClassification` now derive from the shared catalogue instead of hardcoded lists; the API and UI needed no changes — they were already built for the full catalogue.
+
 ## [Unreleased] - CIS 2.1.2: lifecycle-configuration scope
 
 ### Fixed

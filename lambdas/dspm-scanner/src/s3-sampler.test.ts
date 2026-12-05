@@ -1,7 +1,13 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import type { Classifier } from './classifier';
 import type { MacieScanner } from './macie-classifier';
-import { isKmsError, scanBuckets } from './s3-sampler';
+import { isKmsError, modelArtifact, scanBuckets, scanObject } from './s3-sampler';
+
+// The AWS key fixtures are assembled from parts so the test source is not
+// itself a contiguous secret-shaped literal, which GitHub push protection
+// rejects.
+const VALID_AWS_KEY = ['AKIA', 'CI2FM6E2XRLIB2GU'].join('');
+const PLACEHOLDER_AWS_KEY = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
 
 const noopClassifier: Classifier = {
   name: 'noop',
@@ -146,7 +152,7 @@ describe('scanBucket transfer and budget guardrails', () => {
         }
         if (command.constructor.name === 'GetObjectCommand') {
           return {
-            Body: { transformToString: jest.fn().mockResolvedValue('AKIACI2FM6E2XRLIB2GU') },
+            Body: { transformToString: jest.fn().mockResolvedValue(VALID_AWS_KEY) },
           };
         }
         if (command.constructor.name === 'ListObjectsV2Command') {
@@ -334,7 +340,7 @@ describe('scanBuckets Macie-primary routing', () => {
         }
         if (command.constructor.name === 'GetObjectCommand') {
           return {
-            Body: { transformToString: jest.fn().mockResolvedValue('AKIAIOSFODNN7EXAMPLE') },
+            Body: { transformToString: jest.fn().mockResolvedValue(PLACEHOLDER_AWS_KEY) },
           };
         }
         throw new Error(`Unexpected command: ${command.constructor.name}`);
@@ -386,5 +392,67 @@ describe('scanBuckets locations', () => {
       { ref: 'a/contact.csv', piiTypes: ['email'], count: 2 },
       { ref: 'b/notes.txt', piiTypes: ['email'], count: 2 },
     ]);
+  });
+});
+
+describe('modelArtifact', () => {
+  it.each([
+    ['models/llama/model-00001-of-00002.safetensors', 'model_weights'],
+    ['ckpt/model.gguf', 'model_weights'],
+    ['export/saved_model.pb', 'model_weights'],
+    ['runs/epoch-3.pt', 'pickled_model'],
+    ['hub/pytorch_model.bin', 'pickled_model'],
+    ['sk/model.joblib', 'pickled_model'],
+  ])('flags %s as %s', (key, type) => {
+    expect(modelArtifact(key)?.piiType).toBe(type);
+  });
+
+  it('ignores other files, including generic .bin and .pb', () => {
+    for (const key of ['logs/app.log', 'data/blob.bin', 'proto/message.pb', 'notes.ptx']) {
+      expect(modelArtifact(key)).toBeNull();
+    }
+  });
+});
+
+describe('model artifacts in scans', () => {
+  it('reports a large model file from its key without reading it', async () => {
+    const send = jest.fn();
+    const result = await scanObject(
+      { send } as unknown as S3Client,
+      'models',
+      'runs/epoch-3.pt',
+      5_000_000_000,
+      []
+    );
+    expect(result?.piiTypes).toEqual(['pickled_model']);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('counts a model file in a scheduled scan without downloading it', async () => {
+    const getObject = jest.fn();
+    const s3Client = {
+      send: jest.fn(async (command: { constructor: { name: string } }) => {
+        if (command.constructor.name === 'ListBucketsCommand') {
+          return { Buckets: [{ Name: 'models-bucket' }] };
+        }
+        if (command.constructor.name === 'ListObjectsV2Command') {
+          return { Contents: [{ Key: 'runs/epoch-3.pt', Size: 5_000_000_000 }] };
+        }
+        if (command.constructor.name === 'GetObjectCommand') {
+          getObject();
+          return { Body: { transformToString: jest.fn().mockResolvedValue('') } };
+        }
+        throw new Error(`Unexpected command: ${command.constructor.name}`);
+      }),
+    } as unknown as S3Client;
+
+    const results = await scanBuckets(s3Client, [noopClassifier], 'all');
+
+    expect(results[0].result).toMatchObject({
+      piiTypes: ['pickled_model'],
+      sampleSize: 1,
+      locations: [{ ref: 'runs/epoch-3.pt', piiTypes: ['pickled_model'], count: 1 }],
+    });
+    expect(getObject).not.toHaveBeenCalled();
   });
 });

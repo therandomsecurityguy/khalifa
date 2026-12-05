@@ -7,12 +7,14 @@ import {
 } from '@aws-sdk/client-s3';
 import { appendAll } from '../../shared/arrays';
 import {
+  isSecretType,
   matchLocation,
   topLocations,
   type Classifier,
   type ClassificationMatch,
   type ClassificationResult,
   type MatchLocation,
+  type PiiType,
 } from './classifier';
 import type { MacieScanner } from './macie-classifier';
 
@@ -162,6 +164,19 @@ export async function optedInFor(s3Client: S3Client, bucketName: string): Promis
   }
 }
 
+// Model artifacts are recognised by file name, so they are counted at any size
+// without reading them. Pickle-based formats (PyTorch, joblib) run code when
+// loaded; the others hold weights only.
+const PICKLED_MODEL = /(?:\.(?:pkl|pickle|pt|pth|ckpt|joblib)|(?:^|\/)pytorch_model\.bin)$/i;
+const MODEL_WEIGHTS =
+  /(?:\.(?:safetensors|gguf|ggml|onnx|h5|keras|tflite|mlmodel)|(?:^|\/)saved_model\.pbt?)$/i;
+
+export function modelArtifact(key: string): ClassificationMatch | null {
+  if (PICKLED_MODEL.test(key)) return { piiType: 'pickled_model', count: 1, confidence: 0.8 };
+  if (MODEL_WEIGHTS.test(key)) return { piiType: 'model_weights', count: 1, confidence: 0.8 };
+  return null;
+}
+
 async function scanBucket(
   s3Client: S3Client,
   bucketName: string,
@@ -197,12 +212,16 @@ async function scanBucket(
     if (budgetExceeded(budget)) break;
     if (!obj.Key || !obj.Size) continue;
 
-    if (obj.Size > MAX_OBJECT_SIZE_BYTES) {
-      scanned++;
-      continue;
-    }
+    const objectMatches: ClassificationMatch[] = [];
+    const artifact = modelArtifact(obj.Key);
+    if (artifact) objectMatches.push(artifact);
 
     try {
+      if (obj.Size > MAX_OBJECT_SIZE_BYTES) {
+        scanned++;
+        continue;
+      }
+
       const getResponse = await s3Client.send(
         new GetObjectCommand({ Bucket: bucketName, Key: obj.Key, Range: MAX_SAMPLE_RANGE })
       );
@@ -214,14 +233,11 @@ async function scanBucket(
       }
 
       const content = body.slice(0, MAX_SAMPLE_SIZE_BYTES);
-      const objectMatches: ClassificationMatch[] = [];
       for (const classifier of classifiers) {
         if (budgetExceeded(budget)) break;
         const matches = await classifier.classify(content);
         appendAll(objectMatches, matches);
       }
-      appendAll(allMatches, objectMatches);
-      locations.push(matchLocation(obj.Key, objectMatches));
 
       scanned++;
     } catch (e) {
@@ -230,6 +246,9 @@ async function scanBucket(
       } else {
         scanned++;
       }
+    } finally {
+      appendAll(allMatches, objectMatches);
+      locations.push(matchLocation(obj.Key, objectMatches));
     }
   }
 
@@ -261,24 +280,28 @@ export async function scanObject(
   // authoritative size (a missing/zero size used to bypass the large-object
   // guard and force a full download). The ranged GET below caps the transfer,
   // and the ContentRange total is the authoritative size.
-  if (size > MAX_OBJECT_SIZE_BYTES) return null;
+  const artifact = modelArtifact(key);
+  const located = (matches: ClassificationMatch[], sampleSize: number) =>
+    aggregateResults(matches, sampleSize, 0, classifiers, undefined, [matchLocation(key, matches)]);
+  const tooLarge = () => (artifact ? located([artifact], 0) : null);
+  if (size > MAX_OBJECT_SIZE_BYTES) return tooLarge();
 
   try {
     const getResponse = await s3Client.send(
       new GetObjectCommand({ Bucket: bucketName, Key: key, Range: MAX_SAMPLE_RANGE })
     );
     const totalSize = parseTotalSize(getResponse.ContentRange);
-    if (totalSize !== null && totalSize > MAX_OBJECT_SIZE_BYTES) return null;
+    if (totalSize !== null && totalSize > MAX_OBJECT_SIZE_BYTES) return tooLarge();
 
     const body = await getResponse.Body?.transformToString('utf-8');
     if (!body) return null;
 
     const content = body.slice(0, MAX_SAMPLE_SIZE_BYTES);
-    const allMatches: ClassificationMatch[] = [];
+    const allMatches: ClassificationMatch[] = artifact ? [artifact] : [];
     for (const classifier of classifiers) {
       allMatches.push(...(await classifier.classify(content)));
     }
-    return aggregateResults(allMatches, 1, 0, classifiers);
+    return located(allMatches, 1);
   } catch (e) {
     if (isKmsError(e)) {
       return aggregateResults([], 0, 1, classifiers);
@@ -307,20 +330,12 @@ export function aggregateResults(
       byType.set(match.piiType, { ...match });
     }
 
-    if (
-      match.piiType === 'private_key' ||
-      match.piiType === 'aws_secret_key' ||
-      match.piiType === 'gcp_service_account' ||
-      match.piiType === 'high_entropy_secret' ||
-      match.piiType === 'github_token' ||
-      match.piiType === 'slack_token' ||
-      match.piiType === 'stripe_key'
-    ) {
+    if (isSecretType(match.piiType)) {
       secretCount += match.count;
     }
   }
 
-  const piiTypes = [...byType.keys()] as any;
+  const piiTypes = [...byType.keys()] as PiiType[];
   const maxConfidence = matches.reduce((max, match) => Math.max(max, match.confidence), 0);
 
   return {
