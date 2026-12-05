@@ -406,7 +406,7 @@ export const CIS_AWS_FOUNDATIONS_V3_CONTROLS: ComplianceControl[] = [
     automated: true,
     relatedRules: [],
     evidenceRequirements: [
-      'Versioned S3Bucket vertices with mfa_delete_enabled true. Unversioned buckets are out of scope, as in S3.20. Known gap: S3.20 also skips buckets with a lifecycle configuration, which the collector does not record.',
+      'Versioned S3Bucket vertices with mfa_delete_enabled true, excluding buckets with a lifecycle configuration — the same scope as S3.20. Unversioned buckets are out of scope too; both facts come from the collector (has_lifecycle_configuration).',
     ],
     remediationGuidance: 'Enable MFA Delete on versioned buckets via the root account.',
   },

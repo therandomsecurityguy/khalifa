@@ -1,5 +1,9 @@
 import type { Request, Response } from 'express';
-import type { ReconciliationRecord, RequirementReconciliation } from '@khalifa/risk-engine';
+import type {
+  PostureTrendStore,
+  ReconciliationRecord,
+  RequirementReconciliation,
+} from '@khalifa/risk-engine';
 import {
   MAX_RECORD_AGE_MS,
   getPublishableRequirements,
@@ -170,7 +174,17 @@ function makeRes() {
 }
 
 describe('GET /compliance/reconciliation/publishable', () => {
-  afterEach(() => setReconciliationStoreForTests(null));
+  beforeEach(() =>
+    // Projections read the trend store; without this the route constructs a
+    // real DynamoDB client and the credential chain races the test timeout.
+    setTrendStoreForTests({
+      getSeries: jest.fn().mockResolvedValue([]),
+    } as unknown as PostureTrendStore)
+  );
+  afterEach(() => {
+    setReconciliationStoreForTests(null);
+    setTrendStoreForTests(null);
+  });
 
   it('returns 500 rather than an empty list when the record cannot be read', async () => {
     setReconciliationStoreForTests({

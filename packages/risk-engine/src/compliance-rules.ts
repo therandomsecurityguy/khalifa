@@ -1693,9 +1693,9 @@ export const complianceRuleEvaluators: ComplianceRuleEvaluator[] = [
     controlId: '2.1.2',
     // S3.20, per account. MFA Delete only exists on versioned buckets, so
     // unversioned ones are out of scope rather than failures -- matching
-    // Security Hub. Known gap: S3.20 also skips buckets with a lifecycle
-    // configuration; the collector does not record lifecycle rules, so such a
-    // bucket reports FAIL here and PASS there.
+    // Security Hub. S3.20 also skips buckets that have a lifecycle
+    // configuration, so the query skips them too; without that fact on a
+    // bucket (a pre-collection graph) it is assessed as before.
     evaluate: async (graphClient) => {
       if (await propertyNotYetCollected(graphClient, 'S3Bucket', 'mfa_delete_enabled')) {
         return notEvaluated(
@@ -1710,7 +1710,7 @@ export const complianceRuleEvaluators: ComplianceRuleEvaluator[] = [
         '2.1.2',
         { id: 's3-buckets', type: 'S3Bucket' },
         's3',
-        `g.V().hasLabel('S3Bucket').has('versioning_enabled', true).or(has('mfa_delete_enabled', false), hasNot('mfa_delete_enabled'))`,
+        `g.V().hasLabel('S3Bucket').has('versioning_enabled', true).not(has('has_lifecycle_configuration', true)).or(has('mfa_delete_enabled', false), hasNot('mfa_delete_enabled'))`,
         (n, buckets) =>
           `${n} accounts have versioned S3 buckets without MFA Delete (${buckets} buckets)`
       );

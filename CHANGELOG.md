@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - CIS 2.1.2: lifecycle-configuration scope
+
+### Fixed
+
+- **CIS 2.1.2 now matches Security Hub's S3.20 scope**: the collector reads `GetBucketLifecycleConfiguration` per bucket and records `has_lifecycle_configuration`, and the 2.1.2 evaluator skips buckets that have one — alongside the existing unversioned-bucket scoping — closing the documented discrepancy where such a bucket failed here and passed in Security Hub. A graph collected before the fact exists behaves as before. IAM: `s3:GetLifecycleConfiguration` joins the collector role's existing read-only S3 list (member template and home collection statements), pinned by the template test.
+
 ## [Unreleased] - Response-executor enablement helpers
 
 ### Added

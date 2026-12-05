@@ -911,14 +911,15 @@ describe('Tier 1 collector-backed controls', () => {
     }
   );
 
-  // MFA Delete only exists on versioned buckets; S3.20 scopes the same way.
-  it('2.1.2 assesses versioned buckets only', async () => {
+  // MFA Delete only exists on versioned buckets; S3.20 scopes the same way,
+  // and also skips buckets with a lifecycle configuration.
+  it('2.1.2 assesses versioned buckets only, skipping lifecycle-configured ones', async () => {
     const g = graphStub();
     await getEvaluatorForControl('2.1.2')!.evaluate(g);
 
-    expect(queryWith(g, "has('versioning_enabled', true)")).toContain(
-      "hasNot('mfa_delete_enabled')"
-    );
+    const query = queryWith(g, "has('versioning_enabled', true)");
+    expect(query).toContain("hasNot('mfa_delete_enabled')");
+    expect(query).toContain("not(has('has_lifecycle_configuration', true))");
   });
 
   // S3.22 and S3.23 want a multi-Region trail. A single-Region trail logging

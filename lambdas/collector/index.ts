@@ -17,6 +17,7 @@ import {
   ListBucketsCommand,
   GetBucketVersioningCommand,
   GetBucketEncryptionCommand,
+  GetBucketLifecycleConfigurationCommand,
   GetBucketLoggingCommand,
   GetBucketPolicyStatusCommand,
   GetPublicAccessBlockCommand,
@@ -1201,29 +1202,37 @@ async function collectS3(client: S3Client, accountId: string, resourceConcurrenc
   return { nodes, edges };
 }
 
-async function describeBucket(client: S3Client, name: string): Promise<Record<string, unknown>> {
-  // The five configuration reads are independent; run them together instead of
-  // five sequential round trips per bucket.
-  const [versioning, encryption, logging, policyStatus, publicAccess] = await Promise.all([
-    client.send(new GetBucketVersioningCommand({ Bucket: name })),
-    client.send(new GetBucketEncryptionCommand({ Bucket: name })).catch((error) => {
-      if (isNamedError(error, 'ServerSideEncryptionConfigurationNotFoundError')) {
-        return { ServerSideEncryptionConfiguration: undefined };
-      }
-      throw error;
-    }),
-    client.send(new GetBucketLoggingCommand({ Bucket: name })),
-    client.send(new GetBucketPolicyStatusCommand({ Bucket: name })).catch((error) => {
-      if (isNamedError(error, 'NoSuchBucketPolicy')) return { PolicyStatus: undefined };
-      throw error;
-    }),
-    client.send(new GetPublicAccessBlockCommand({ Bucket: name })).catch((error) => {
-      if (isNamedError(error, 'NoSuchPublicAccessBlockConfiguration')) {
-        return { PublicAccessBlockConfiguration: undefined };
-      }
-      throw error;
-    }),
-  ]);
+export async function describeBucket(
+  client: S3Client,
+  name: string
+): Promise<Record<string, unknown>> {
+  // The six configuration reads are independent; run them together instead of
+  // six sequential round trips per bucket.
+  const [versioning, encryption, logging, policyStatus, publicAccess, lifecycle] =
+    await Promise.all([
+      client.send(new GetBucketVersioningCommand({ Bucket: name })),
+      client.send(new GetBucketEncryptionCommand({ Bucket: name })).catch((error) => {
+        if (isNamedError(error, 'ServerSideEncryptionConfigurationNotFoundError')) {
+          return { ServerSideEncryptionConfiguration: undefined };
+        }
+        throw error;
+      }),
+      client.send(new GetBucketLoggingCommand({ Bucket: name })),
+      client.send(new GetBucketPolicyStatusCommand({ Bucket: name })).catch((error) => {
+        if (isNamedError(error, 'NoSuchBucketPolicy')) return { PolicyStatus: undefined };
+        throw error;
+      }),
+      client.send(new GetPublicAccessBlockCommand({ Bucket: name })).catch((error) => {
+        if (isNamedError(error, 'NoSuchPublicAccessBlockConfiguration')) {
+          return { PublicAccessBlockConfiguration: undefined };
+        }
+        throw error;
+      }),
+      client.send(new GetBucketLifecycleConfigurationCommand({ Bucket: name })).catch((error) => {
+        if (isNamedError(error, 'NoSuchLifecycleConfiguration')) return { Rules: [] };
+        throw error;
+      }),
+    ]);
 
   return {
     versioning_enabled: versioning.Status === 'Enabled',
@@ -1233,6 +1242,9 @@ async function describeBucket(client: S3Client, name: string): Promise<Record<st
     default_encryption: !!encryption.ServerSideEncryptionConfiguration,
     logging_enabled: !!logging.LoggingEnabled,
     is_publicly_accessible: policyStatus.PolicyStatus?.IsPublic === true,
+    // S3.20 skips buckets that have a lifecycle configuration; CIS 2.1.2
+    // scopes the same way, so the fact is recorded here.
+    has_lifecycle_configuration: (lifecycle.Rules ?? []).length > 0,
     ...summarizePublicAccessBlock(publicAccess.PublicAccessBlockConfiguration),
   };
 }

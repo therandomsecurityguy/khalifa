@@ -57,6 +57,9 @@ describe('organization collection infrastructure', () => {
       'iam:ListVirtualMFADevices',
       'iam:ListServerCertificates',
       's3:GetBucketPolicy',
+      // S3.20 skips buckets with a lifecycle configuration; CIS 2.1.2 records
+      // that fact (GetBucketLifecycleConfiguration -> s3:GetLifecycleConfiguration).
+      's3:GetLifecycleConfiguration',
       // CIS 2.1.4 passes on the account-level Block Public Access setting too.
       's3:GetAccountPublicAccessBlock',
       'ec2:GetEbsEncryptionByDefault',
