@@ -163,6 +163,9 @@ Resources:
               - s3:GetBucketPublicAccessBlock
               - s3:GetAccountPublicAccessBlock
               - s3:GetBucketVersioning
+              # S3.20 skips buckets with a lifecycle configuration; CIS 2.1.2
+              # records that fact (GetBucketLifecycleConfiguration).
+              - s3:GetLifecycleConfiguration
               - s3:ListAllMyBuckets
               - secretsmanager:DescribeSecret
               - secretsmanager:GetResourcePolicy
