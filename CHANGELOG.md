@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Service-token revocation
+
+### Fixed
+
+- **Automation-token revocation now takes effect, and last-use stamps record**: `createToken` wrote `revokedAt: null` / `lastUsedAt: null` placeholders, and DynamoDB's `attribute_not_exists` does not match an attribute that exists with NULL — so `revokeToken`'s condition never passed (it returned `false`, which `DELETE /service-tokens/:id` surfaced as a misleading 404 "not found" while the token stayed live) and `markUsed` never stamped a use. Creation now omits the placeholders, and both update conditions accept a legacy NULL via `attribute_type(..., 'NULL')`, so tokens minted before the fix are revocable too; `markUsed` additionally gains `attribute_exists(id)` so a raced-away row is never recreated. A new store-level suite evaluates the real condition expressions against item states (absent / NULL / set) — the prior tests mocked the store entirely, which is how the silent no-op slipped through — and the fix was verified against DynamoDB Local end-to-end: a fresh revoke flips verification to rejected, a legacy NULL row becomes revocable, and `lastUsedAt` records on use.
+
 ## [Unreleased] - DSPM scan failure reasons
 
 ### Added

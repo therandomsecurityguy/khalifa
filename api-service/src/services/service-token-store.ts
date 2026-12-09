@@ -165,8 +165,6 @@ export class ServiceTokenStore {
       createdAt: now.toISOString(),
       createdBy: actor,
       expiresAt: new Date(now.getTime() + input.expiresInDays * 24 * 60 * 60 * 1000).toISOString(),
-      lastUsedAt: null,
-      revokedAt: null,
     };
     await this.docClient.send(
       new PutCommand({
@@ -197,8 +195,16 @@ export class ServiceTokenStore {
           TableName: this.tableName,
           Key: { id },
           UpdateExpression: 'SET revokedAt = :revokedAt',
-          ConditionExpression: 'attribute_exists(id) AND attribute_not_exists(revokedAt)',
-          ExpressionAttributeValues: { ':revokedAt': new Date().toISOString() },
+          // Null-tolerant: rows written before the null placeholders were
+          // dropped carry `revokedAt: null`, and attribute_not_exists does not
+          // match an attribute that exists with NULL -- without the
+          // attribute_type arm those rows could never be revoked.
+          ConditionExpression:
+            'attribute_exists(id) AND (attribute_not_exists(revokedAt) OR attribute_type(revokedAt, :nullType))',
+          ExpressionAttributeValues: {
+            ':revokedAt': new Date().toISOString(),
+            ':nullType': 'NULL',
+          },
         })
       );
       return true;
@@ -241,10 +247,15 @@ export class ServiceTokenStore {
           TableName: this.tableName,
           Key: { id },
           UpdateExpression: 'SET lastUsedAt = :now',
-          ConditionExpression: 'attribute_not_exists(lastUsedAt) OR lastUsedAt < :cutoff',
+          // attribute_exists(id) keeps a raced-away row from being recreated;
+          // the attribute_type arm is null tolerance for legacy rows, exactly
+          // as in revokeToken.
+          ConditionExpression:
+            'attribute_exists(id) AND (attribute_not_exists(lastUsedAt) OR attribute_type(lastUsedAt, :nullType) OR lastUsedAt < :cutoff)',
           ExpressionAttributeValues: {
             ':now': new Date().toISOString(),
             ':cutoff': new Date(Date.now() - LAST_USED_THROTTLE_MS).toISOString(),
+            ':nullType': 'NULL',
           },
         })
       );
