@@ -17,12 +17,12 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
-    "typescript": "^5.3.2",
-    "eslint": "^8.56.0",
-    "prettier": "^3.10.1",
     "@typescript-eslint/eslint-plugin": "^8.74.0",
     "@typescript-eslint/parser": "^8.72.2",
+    "eslint": "^8.56.0",
     "eslint-config-prettier": "^10.1.8",
-    "eslint-plugin-prettier": "^5.5.7"
+    "eslint-plugin-prettier": "^5.5.7",
+    "prettier": "^3.10.1",
+    "typescript": "^5.3.2"
   }
 }
