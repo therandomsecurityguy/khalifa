@@ -1,4 +1,4 @@
-import type { Request, Response, NextFunction } from 'express';
+import type { Request, Response } from 'express';
 import express from 'express';
 import openapiDocument from './openapi.json';
 import {
@@ -74,6 +74,7 @@ import {
 } from './middleware/rbac';
 import { apiRateLimiter, expensiveRateLimiter, probeRateLimiter } from './middleware/rate-limit';
 import { corsMiddleware, originGuard } from './middleware/origin-guard';
+import { errorHandler } from './middleware/error-handler';
 import { metricsMiddleware, renderMetrics, buildInfo } from './observability/metrics';
 import compression from 'compression';
 import helmet from 'helmet';
@@ -342,12 +343,6 @@ app.delete('/service-tokens/:id', requireAdmin, revokeServiceToken);
 app.post('/issues/:id/suppress', requireAnalyst, suppressIssue);
 app.post('/issues/:id/reopen', requireAnalyst, reopenIssue);
 
-app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-  console.error('Unhandled error:', err);
-  res.status(500).json({
-    code: 'INTERNAL_ERROR',
-    message: 'An unexpected error occurred',
-  });
-});
+app.use(errorHandler);
 
 export default app;

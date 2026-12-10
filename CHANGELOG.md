@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - Request-body errors map to 4xx
+
+### Fixed
+
+- **Oversized or malformed request bodies now return 413/400 instead of 500**: `express.json`'s 32 KB limit rejection (and a JSON parse failure) fell through to the generic error handler, surfacing as `500 INTERNAL_ERROR` plus an "Unhandled error: PayloadTooLargeError" log line — found in the live security pass. The handler (now `middleware/error-handler.ts`, unit-tested directly) maps `entity.too.large` → `413 PAYLOAD_TOO_LARGE` and `entity.parse.failed` → `400 INVALID_JSON` without the unhandled-error log; everything else stays a logged 500. Verified live against the booted API with an automation token: a 40 KB POST returns 413, malformed JSON returns 400, and normal requests are unchanged.
+
 ## [Unreleased] - Service-token revocation
 
 ### Fixed
