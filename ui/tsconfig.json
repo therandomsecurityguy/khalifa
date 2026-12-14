@@ -21,7 +21,10 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["./*"]
-    }
+    },
+    "types": ["node", "jest"],
+    "ignoreDeprecations": "6.0",
+    "rootDir": "."
   },
   "include": [
     "next-env.d.ts",

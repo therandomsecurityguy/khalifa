@@ -13,7 +13,9 @@
     "declaration": true,
     "declarationMap": true,
     "sourceMap": true,
-    "moduleResolution": "node"
+    "moduleResolution": "node",
+    "types": ["node", "jest"],
+    "ignoreDeprecations": "6.0"
   },
   "include": ["../recompute-worker/*.ts", "../policy-evaluator/**/*", "../shared/**/*"],
   "exclude": ["node_modules", "dist"]
