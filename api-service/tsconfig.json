@@ -14,9 +14,15 @@
     "declaration": true,
     "declarationMap": true,
     "sourceMap": true,
-    "moduleResolution": "node"
+    "moduleResolution": "node",
+    "types": ["node", "jest"],
+    "ignoreDeprecations": "6.0"
   },
   "include": ["src/**/*", "src/openapi.json"],
   "exclude": ["node_modules", "dist"],
-  "references": [{ "path": "../packages/risk-engine" }]
+  "references": [
+    {
+      "path": "../packages/risk-engine"
+    }
+  ]
 }
