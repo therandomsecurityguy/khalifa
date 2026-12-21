@@ -14,8 +14,8 @@
     "test:watch": "jest --watch"
   },
   "dependencies": {
-    "@aws-sdk/client-dynamodb": "^3.1189.0",
-    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/client-dynamodb": "^3.1193.0",
+    "@aws-sdk/client-s3": "^3.1193.0",
     "@aws-sdk/util-dynamodb": "^3.996.2",
     "@khalifa/risk-engine": "*"
   },
@@ -29,7 +29,7 @@
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-prettier": "^5.5.7",
     "jest": "^30.5.2",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.3",
     "ts-jest": "^29.4.15",
     "typescript": "^6.0.3"
   }
