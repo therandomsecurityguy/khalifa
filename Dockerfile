@@ -1,10 +1,10 @@
-FROM cgr.dev/chainguard/node:latest-dev@sha256:bba4022cf28bf11aba10a9eba3c75a19ecfa1409fd564bba53dbdf7887cd693d AS dependencies
+FROM cgr.dev/chainguard/node:latest-dev@sha256:e8014aed480534a791f45851838cdf4ce39ddcf0e01b2b3b34ed6a442dc0e1af AS dependencies
 
 USER root
 WORKDIR /workspace
 ENV NODE_ENV=development
 
-RUN test "$(node --version)" = "v26.15.0" && npm install --global --ignore-scripts --no-audit --no-fund npm@11.19.1 && test "$(/usr/local/bin/npm --version)" = "11.19.1"
+RUN test "$(node --version)" = "v26.15.1" && npm install --global --ignore-scripts --no-audit --no-fund npm@11.19.1 && test "$(/usr/local/bin/npm --version)" = "11.19.1"
 
 COPY package.json package-lock.json ./
 COPY api-service/package.json ./api-service/
@@ -44,7 +44,7 @@ FROM dependencies AS rule-runner-build
 
 RUN /usr/local/bin/npm run build:packages && /usr/local/bin/npm run build -w lambdas/runtime
 
-FROM cgr.dev/chainguard/node:latest@sha256:a07f4b39140d6747807c61cfd6e79edd13a05ca24052f49d07ab286a1e96761f AS runtime
+FROM cgr.dev/chainguard/node:latest@sha256:cea8f53ea13b69521f845cf988e06b21c7b29ec7873e4d130706b6541c18b094 AS runtime
 
 # Build identity, set by the release workflow's build args. The API reports it
 # through /version and the khalifa_build_info metric; targets that do not read
