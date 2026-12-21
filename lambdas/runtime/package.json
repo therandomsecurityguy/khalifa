@@ -12,8 +12,8 @@
     "test": "cd ../.. && jest --selectProjects runtime"
   },
   "dependencies": {
-    "@aws-sdk/client-organizations": "^3.1189.0",
-    "@aws-sdk/client-sqs": "^3.1189.0"
+    "@aws-sdk/client-organizations": "^3.1193.0",
+    "@aws-sdk/client-sqs": "^3.1193.0"
   },
   "devDependencies": {
     "@types/jest": "^30.0.0",
@@ -24,7 +24,7 @@
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-prettier": "^5.5.7",
     "jest": "^30.5.2",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.3",
     "ts-jest": "^29.4.15",
     "typescript": "^6.0.3"
   }
