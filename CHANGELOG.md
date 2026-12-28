@@ -2,6 +2,12 @@
 
 All notable changes to Khalifa.
 
+## [Unreleased] - parse5 audit override
+
+### Security
+
+- **`parse5` forced to 8.1.1 for the UI test environment**: GHSA-wp8c-jm64-5g84 (high, denial of service through incorrect low-surrogate pairing) covers `parse5` 7.x, which `jest-environment-jsdom` pulls in through `jsdom` and `@types/jsdom`; there is no 7.x patch. The root `overrides` entry moves the tree to 8.1.1, clearing the advisory from `npm run ci:audit` (the remaining moderate/low advisories are unchanged).
+
 ## [Unreleased] - Request-body errors map to 4xx
 
 ### Fixed

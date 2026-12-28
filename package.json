@@ -67,6 +67,7 @@
     "ws": "^8.23.0",
     "@istanbuljs/load-nyc-config": {
       "js-yaml": "^4.1.0"
-    }
+    },
+    "parse5": "^8.1.1"
   }
 }
