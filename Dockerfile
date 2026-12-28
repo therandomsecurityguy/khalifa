@@ -1,4 +1,4 @@
-FROM cgr.dev/chainguard/node:latest-dev@sha256:e8014aed480534a791f45851838cdf4ce39ddcf0e01b2b3b34ed6a442dc0e1af AS dependencies
+FROM cgr.dev/chainguard/node:latest-dev@sha256:84f502242917f1a3615f39a11a276eac001d4086aa2ba67bcda867c8d0d9e860 AS dependencies
 
 USER root
 WORKDIR /workspace
@@ -44,7 +44,7 @@ FROM dependencies AS rule-runner-build
 
 RUN /usr/local/bin/npm run build:packages && /usr/local/bin/npm run build -w lambdas/runtime
 
-FROM cgr.dev/chainguard/node:latest@sha256:cea8f53ea13b69521f845cf988e06b21c7b29ec7873e4d130706b6541c18b094 AS runtime
+FROM cgr.dev/chainguard/node:latest@sha256:707831aeb4f176a0acc04436a846375386fed235be646d51828ba1cce53afa52 AS runtime
 
 # Build identity, set by the release workflow's build args. The API reports it
 # through /version and the khalifa_build_info metric; targets that do not read
